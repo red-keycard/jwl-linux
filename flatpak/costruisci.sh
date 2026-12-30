@@ -5,7 +5,7 @@
 set -euo pipefail
 
 ID=io.github.red_keycard.JwlLinux
-VERSIONE=0.1.0
+VERSIONE=0.1.1
 BASE=io.github.Jimbambuli.ApkStarter
 BASE_COMMIT=65846efeac8edc0f8bac1919dfdf527f11ce6efeb7dbca7ba48f5ef21f05c2ea   # APK Starter 0.9.7
 RUNTIME=org.gnome.Platform

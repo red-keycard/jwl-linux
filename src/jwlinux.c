@@ -6,6 +6,7 @@
  *   2. webkit_web_view_load_bytes():     il visualizzatore dell'app mostra le immagini, che WebKit rifiutava
  *   3. surface_view_widget_set_texture(): i fotogrammi dei video, da copiare sul secondo schermo
  *   4. gtk_application_window_new():     avvia il controllo del secondo schermo
+ *   5. activity_pages_add_dialog():      dopo un cambio di tema i riquadri (es. "Ripristina backup") tornano visibili
  * Se una versione futura non ha piu' questi simboli, la funzione relativa resta semplicemente inattiva.
  *
  * GTK e' gia' nel processo: i simboli si cercano a runtime, quindi per compilare basta gcc (vedi Makefile).
@@ -421,6 +422,67 @@ void surface_view_widget_set_texture(Obj *w, Obj *fotogramma, int capovolto)
 			p_gtk_picture_set_paintable(quadro, f);
 	}
 	vera(w, fotogramma, capovolto);
+}
+
+static int e_jw_library(void);
+
+/* ---- 5. riquadri invisibili dopo un cambio di tema ------------------------------------------------------- */
+
+/* Il cambio di tema ricrea la schermata, ma l'app apre alcuni riquadri con quella vecchia: ATL li lega alla pagina
+ * distrutta e quindi non li mostra mai. Qui passano alla pagina visibile. E' la struttura PageInfo di ATL (dato
+ * "atl-page" di ogni pagina, android_app_Activity.c): vale per la versione inclusa, commit 2427ad4a3c83. */
+typedef struct { void *window; int floating; Obj *owner; } PaginaAtl;
+static __thread Obj *riquadro_nuovo;
+
+static void adotta_riquadro(Obj *riquadro, Obj *pagine)
+{
+	static Obj *(*primo)(Obj *), *(*prossimo)(Obj *), *(*genitore)(Obj *);
+	static int (*visibile)(Obj *);
+	if (!primo) {
+		prossimo = dlsym(RTLD_DEFAULT, "gtk_widget_get_next_sibling");
+		genitore = dlsym(RTLD_DEFAULT, "gtk_widget_get_parent");
+		visibile = dlsym(RTLD_DEFAULT, "gtk_widget_get_child_visible");
+		primo = dlsym(RTLD_DEFAULT, "gtk_widget_get_first_child");
+	}
+	if (!primo || !prossimo || !genitore || !visibile || !prepara_base())
+		return;
+	PaginaAtl *info = p_g_object_get_data(riquadro, "atl-page");
+	if (!info)
+		return;
+	/* una pagina mai mostrata non ha ancora il dato: il suo riquadro comparira' con lei, come previsto */
+	if (info->owner && (genitore(info->owner) == pagine || !p_g_object_get_data(info->owner, "atl-page")))
+		return;
+	Obj *attuale = NULL;
+	for (Obj *w = primo(pagine); w; w = prossimo(w)) {
+		PaginaAtl *i = p_g_object_get_data(w, "atl-page");
+		if (i && !i->owner && visibile(w))
+			attuale = w;                            /* l'ultima e' quella in primo piano */
+	}
+	if (attuale)
+		info->owner = attuale;
+}
+
+void activity_pages_add_dialog(void *env, void *attivita, Obj *riquadro, void *finestra)
+{
+	static void (*vera)(void *, void *, Obj *, void *);
+	if (!vera)
+		vera = dlsym(RTLD_NEXT, "activity_pages_add_dialog");
+	riquadro_nuovo = e_jw_library() ? riquadro : NULL;
+	vera(env, attivita, riquadro, finestra);
+	riquadro_nuovo = NULL;
+}
+
+/* ATL la chiama dentro activity_pages_add_dialog(), dopo aver scritto PageInfo e prima di decidere cosa mostrare */
+void gtk_widget_insert_before(Obj *w, Obj *genitore, Obj *prima)
+{
+	static void (*vera)(Obj *, Obj *, Obj *);
+	if (!vera)
+		vera = dlsym(RTLD_NEXT, "gtk_widget_insert_before");
+	if (riquadro_nuovo && w == riquadro_nuovo) {
+		riquadro_nuovo = NULL;
+		adotta_riquadro(w, genitore);
+	}
+	vera(w, genitore, prima);
 }
 
 /* APK Starter puo' eseguire anche altre app: il secondo schermo e' solo per JW Library */
