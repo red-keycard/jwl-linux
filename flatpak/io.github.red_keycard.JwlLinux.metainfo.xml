@@ -5,7 +5,7 @@
   <summary>Run JW Library on Linux (unofficial)</summary>
   <summary xml:lang="it">JW Library su Linux (non ufficiale)</summary>
   <metadata_license>CC0-1.0</metadata_license>
-  <project_license>GPL-3.0-only</project_license>
+  <project_license>GPL-3.0-or-later</project_license>
   <developer id="io.github.red_keycard"><name>red-keycard</name></developer>
   <description>
     <p>Downloads JW Library for Android from jw.org and runs it on Linux with the engine of APK Starter by Jimbambuli. Not affiliated with jw.org.</p>
