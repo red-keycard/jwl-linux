@@ -28,6 +28,10 @@ CATALOGO = ("https://b.jw-cdn.org/apis/pub-media/GETPUBMEDIALINKS"
 HOST = (".jw-cdn.org", ".jw.org")
 MASSIMO = 1 << 30
 OGNI = 24 * 3600            # un controllo degli aggiornamenti al giorno
+AVVIO = 120                 # secondi: una versione nuova che si blocca prima, due volte di fila, viene tolta
+CONSERVA = 14 * 24 * 3600   # per quanto resta da parte la versione precedente
+NON_COPIARE = {"lib", "cache", "app_webview", "app_tile", "app_temp"}      # si ricreano
+COLLEGA = {"app_publications", "Android"}   # pubblicazioni e video: collegamenti agli stessi file, senza altro spazio
 CONDIZIONI = "https://www.jw.org/{}/{}/"
 
 IT = {
@@ -50,6 +54,12 @@ IT = {
     "the downloaded file is not the one published by jw.org": "il file scaricato non è quello pubblicato da jw.org",
     "the answer from jw.org is not the expected one": "la risposta di jw.org non è quella prevista",
     "not enough free space on the disk": "spazio libero insufficiente sul disco",
+    "Going back to the previous version…": "Torno alla versione precedente…",
+    "The new version of JW Library does not work on this computer yet. The previous one is back, with your notes as "
+    "they were before the update. It will be updated when a fix is available.":
+        "La nuova versione di JW Library non funziona ancora su questo computer. È tornata quella precedente, con le "
+        "note com'erano prima dell'aggiornamento. Si aggiornerà quando ci sarà una correzione.",
+    "There is no previous version to go back to.": "Non c'è una versione precedente a cui tornare.",
 }
 
 
@@ -64,6 +74,7 @@ class Errore(Exception):
     pass
 
 
+FALLITA = threading.Event()     # la versione nuova si è bloccata due volte: va rimessa quella di prima
 CHIUSA = threading.Event()      # la finestra di JW Library si è chiusa: il programma sta per finire
 
 
@@ -74,7 +85,10 @@ class Stato:
         self.dir = paths.data_home / "jwl-linux"
         self.dir.mkdir(parents=True, exist_ok=True)
         self.file = self.dir / "stato.json"
+        self.uno = threading.Lock()
         self.pronto = self.dir / "pronto.apk"
+        self.precedente = self.dir / "precedente"       # versione e dati di prima dell'ultimo aggiornamento
+        self.scartate = self.dir / "note-scartate"      # note scritte con una versione poi tolta
 
     def leggi(self):
         try:
@@ -84,9 +98,10 @@ class Stato:
             return {}
 
     def scrivi(self, **valori):
-        tmp = self.file.with_suffix(".tmp")
-        tmp.write_text(json.dumps({**self.leggi(), **valori}), "utf-8")
-        os.replace(tmp, self.file)
+        with self.uno:                              # scrive anche il controllo in sottofondo
+            tmp = self.file.with_suffix(".tmp")
+            tmp.write_text(json.dumps({**self.leggi(), **valori}), "utf-8")
+            os.replace(tmp, self.file)
 
 
 def _controlla_url(url):
@@ -181,10 +196,93 @@ def installa(paths, apk):
     cli.install_files(paths, [apk], "it" if ITALIANO else None, os.environ, flt=dexopt.QUICK)
 
 
+def dati(paths):
+    return paths.data(PACCHETTO) / f"{PACCHETTO}.apk_"
+
+
+def _copia(da, a):
+    """Copia una cartella senza socket e code, che non si possono copiare e si ricreano."""
+    def speciali(cartella, nomi):
+        return [n for n in nomi if not (Path(cartella, n).is_symlink() or Path(cartella, n).is_file()
+                                        or Path(cartella, n).is_dir())]
+    shutil.copytree(da, a, symlinks=True, ignore=speciali,
+                    copy_function=os.link if da.name in COLLEGA else shutil.copy2)
+
+
+def _peso(cartella):
+    return sum(f.lstat().st_size for f in cartella.rglob("*") if f.is_file() and not f.is_symlink())
+
+
+def _da_copiare(paths):
+    return [d for d in dati(paths).iterdir() if d.is_dir() and not d.is_symlink() and d.name not in NON_COPIARE]
+
+
+def metti_da_parte(paths, stato):
+    """Prima di un aggiornamento: la versione installata e i suoi dati, per poter tornare indietro."""
+    if stato.precedente.exists():
+        if stato.leggi().get("prova"):          # quella installata non ha ancora funzionato: vale la copia di prima
+            return
+        shutil.rmtree(stato.precedente)
+    tmp = stato.dir / "precedente.tmp"
+    shutil.rmtree(tmp, ignore_errors=True)
+    cartelle = _da_copiare(paths) if dati(paths).is_dir() else []
+    if shutil.disk_usage(stato.dir).free < sum(_peso(d) for d in cartelle if d.name not in COLLEGA) + 4 * paths.apk(PACCHETTO).stat().st_size:
+        raise Errore(_("not enough free space on the disk"))
+    (tmp / "dati").mkdir(parents=True)
+    os.link(paths.apk(PACCHETTO), tmp / "app.apk")      # l'installazione sostituisce il file, non lo riscrive
+    for d in cartelle:
+        _copia(d, tmp / "dati" / d.name)
+    os.replace(tmp, stato.precedente)
+
+
+def ripristina(paths, stato):
+    """Rimette versione e dati di prima. Si può interrompere: riparte da capo al prossimo avvio."""
+    s = stato.leggi()
+    if not s.get("ripristino"):
+        shutil.rmtree(stato.scartate, ignore_errors=True)
+        stato.scrivi(ripristino=True)
+    note = dati(paths) / "Userdata"
+    if note.is_dir() and not stato.scartate.exists():   # le note scritte dopo l'aggiornamento non vanno perse
+        os.replace(note, stato.scartate)
+    for d in (stato.precedente / "dati").iterdir():
+        shutil.rmtree(dati(paths) / d.name, ignore_errors=True)
+        _copia(d, dati(paths) / d.name)
+    cli.install_files(paths, [stato.precedente / "app.apk"], "it" if ITALIANO else None, os.environ,
+                      flt=dexopt.QUICK)
+    # "md5" resta quello della versione tolta: non viene riscaricata finché non cambia jwl-linux o il file di jw.org
+    stato.scrivi(ripristino=False, prova=False, tolta_da=edizione())
+    shutil.rmtree(stato.precedente)
+
+
+def edizione():
+    """Identifica la versione di jwl-linux in uso."""
+    import configparser
+    c = configparser.ConfigParser(interpolation=None, strict=False)
+    try:
+        c.read("/.flatpak-info", encoding="utf-8")
+        return c.get("Instance", "app-commit", fallback="")
+    except configparser.Error:
+        return ""
+
+
+def torna_indietro(paths, stato):
+    def lavoro(mostra):
+        mostra(_("Going back to the previous version…"))
+        ripristina(paths, stato)
+    if not finestra(lavoro, titolo="JW Library"):
+        return False
+    avviso(_("The new version of JW Library does not work on this computer yet. The previous one is back, with "
+             "your notes as they were before the update. It will be updated when a fix is available."))
+    return True
+
+
 def cerca_aggiornamento(paths, stato):
     """Durante l'uso: prepara la versione nuova, che si installa al prossimo avvio. Gli errori non disturbano."""
     try:
         s = stato.leggi()
+        if s.get("tolta_da") and s["tolta_da"] != edizione():   # jwl-linux è cambiato: la versione tolta va riprovata
+            stato.scrivi(tolta_da="", md5="", controllo=0)
+            s = stato.leggi()
         if stato.pronto.exists() or 0 <= time.time() - s.get("controllo", 0) < OGNI:
             return
         url, md5, dim = ultima_versione()
@@ -347,25 +445,54 @@ def prima_installazione(paths, stato):
 def installa_pronto(paths, stato):
     def lavoro(mostra):
         mostra(_("Updating JW Library…"))
+        prima = installata(paths)
+        try:
+            metti_da_parte(paths, stato)
+        except (OSError, shutil.Error, Errore) as e:    # senza copia niente aggiornamento: si riprova al prossimo avvio
+            print(f"jwl-linux: aggiornamento rimandato: {e!r}", file=sys.stderr)
+            shutil.rmtree(stato.dir / "precedente.tmp", ignore_errors=True)
+            return
         try:
             installa(paths, stato.pronto)
         except Exception as e:                      # resta la versione che c'è
             print(f"jwl-linux: aggiornamento non installato: {e!r}", file=sys.stderr)
+        if installata(paths) != prima:
+            stato.scrivi(prova=True, aggiornata=time.time())
+        elif not stato.leggi().get("prova"):
+            shutil.rmtree(stato.precedente, ignore_errors=True)
         stato.pronto.unlink(missing_ok=True)
     finestra(lavoro, titolo="JW Library")
 
 
-def adatta_motore(blocco):
+def adatta_motore(blocco, stato):
     """APK Starter incluso qui serve una sola app: niente voci di menu sue, finestra con il nostro identificativo,
     correzioni attive solo per JW Library."""
     comando, ambiente, esegui = cli.build_command, cli.build_env, cli.run_atl
 
+    def in_prova(*a, **k):
+        """Una versione appena aggiornata: se si blocca subito si riprova una volta, poi si torna indietro."""
+        for tentativo in (1, 2):
+            inizio = time.monotonic()
+            rc = esegui(*a, **k)
+            if time.monotonic() - inizio >= AVVIO:
+                stato.scrivi(prova=False)
+                return rc
+            if rc in (0, 129, 130, 137, 143):       # chiusa da chi la usa o dal sistema: non dice ancora nulla
+                return rc
+            print(f"jwl-linux: la versione nuova si è bloccata ({rc}), tentativo {tentativo}", file=sys.stderr)
+        FALLITA.set()
+        cli.COMPILE_GRACE_S = 0
+        return 0                                    # niente avviso di blocco: segue il ripristino
+
     def run_atl(*a, **k):
         try:
+            if stato.leggi().get("prova") and stato.precedente.exists():
+                return in_prova(*a, **k)
             return esegui(*a, **k)
-        finally:                                    # segue solo l'ottimizzazione in sottofondo: si può riaprire subito
-            CHIUSA.set()
-            fcntl.flock(blocco, fcntl.LOCK_UN)
+        finally:
+            if not FALLITA.is_set():                # segue solo l'ottimizzazione in sottofondo: si può riaprire subito
+                CHIUSA.set()
+                fcntl.flock(blocco, fcntl.LOCK_UN)
 
     def build_command(*a, **k):
         k["app_id"] = ID
@@ -384,8 +511,10 @@ def adatta_motore(blocco):
 
 def main(argv):
     i18n.follow_desktop(os.environ)
-    uri = []
-    if argv[:1] == ["--uri"]:
+    uri, indietro = [], argv == ["--precedente"]
+    if indietro:                                    # a mano, se la versione nuova si apre ma ha difetti
+        pass
+    elif argv[:1] == ["--uri"]:
         uri = argv[1:2]
     elif len(argv) == 1 and ":" in argv[0] and not argv[0].startswith("-"):
         uri = argv
@@ -402,13 +531,30 @@ def main(argv):
         except OSError:
             avviso(_("JW Library is already open."))
             return 0
-        adatta_motore(blocco)
+        adatta_motore(blocco, stato)
+        s = stato.leggi()
+        if (stato.precedente / "app.apk").exists():
+            if s.get("ripristino") or indietro:
+                if not torna_indietro(paths, stato):
+                    return 1
+            elif not s.get("prova") and not 0 <= time.time() - s.get("aggiornata", 0) < CONSERVA:
+                shutil.rmtree(stato.precedente, ignore_errors=True)
+        elif indietro:
+            avviso(_("There is no previous version to go back to."))
+            return 1
         if stato.pronto.exists() and installata(paths):
             installa_pronto(paths, stato)
         if not installata(paths) and not prima_installazione(paths, stato):
             return 1
         threading.Thread(target=cerca_aggiornamento, args=(paths, stato), daemon=True).start()
-        return cli.main([*(["--uri", uri[0]] if uri else []), PACCHETTO], os.environ)
+        comando = [*(["--uri", uri[0]] if uri else []), PACCHETTO]
+        rc = cli.main(comando, os.environ)
+        if FALLITA.is_set():
+            if not torna_indietro(paths, stato):
+                return 1
+            FALLITA.clear()
+            rc = cli.main(comando, os.environ)
+        return rc
 
 
 if __name__ == "__main__":

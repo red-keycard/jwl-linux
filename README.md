@@ -17,11 +17,11 @@ Servono Flatpak e un PC x86_64. Provata su KDE Plasma e su GNOME.
 Il modo più semplice è la **[pagina di installazione](https://red-keycard.github.io/jwl-linux/)** (italiano e inglese). In
 alternativa, a mano:
 
-1. Scarica `jwl-linux-0.1.2.flatpak` dalla pagina [Releases](https://github.com/red-keycard/jwl-linux/releases).
+1. Scarica `jwl-linux-0.1.3.flatpak` dalla pagina [Releases](https://github.com/red-keycard/jwl-linux/releases).
 2. Installalo, dalla cartella in cui l'hai scaricato:
 
    ```bash
-   flatpak install --user ./jwl-linux-0.1.2.flatpak
+   flatpak install --user ./jwl-linux-0.1.3.flatpak
    ```
 
    Se manca, Flatpak scarica anche l'ambiente GNOME 51 da Flathub.
@@ -43,6 +43,8 @@ Non installare la nuova sopra la vecchia: funzionerebbe, ma senza il controllo d
 - **Esegue solo JW Library**, con dati separati dalle altre app.
 - **Tiene aggiornata JW Library**: controlla jw.org al massimo una volta al giorno, scarica la versione nuova mentre usi
   l'app e la installa all'avvio successivo.
+- **Torna indietro se serve**: se una versione nuova di JW Library si blocca due volte di fila appena aperta, rimette da
+  sola quella precedente, con le note com'erano prima dell'aggiornamento.
 - **Si aggiorna con le altre app Flatpak**: da Discover, da GNOME Software o con `flatpak update`. Gli aggiornamenti sono
   firmati e Flatpak rifiuta quelli con una firma diversa.
 - **Accetta solo il file originale**: controlla la firma digitale di jw.org e rifiuta file modificati o incompleti.
@@ -74,6 +76,18 @@ Nell'app: **Ricerche → icona della nuvola → Ripristina backup**.
 - Se riduci a icona l'app, il video va in pausa, come su Android.
 - Con lo schermo in modalità *duplicata* la proiezione resta spenta. Le playlist non sono state verificate.
 - Dopo un cambio di tema e un ripristino l'elenco delle note può apparire vuoto: cambia sezione e torna in Ricerche.
+
+## Se un aggiornamento di JW Library ha difetti
+
+Se la versione nuova si apre ma non funziona bene, entro 14 giorni puoi tornare a quella di prima:
+
+```bash
+flatpak run io.github.red_keycard.JwlLinux --precedente
+```
+
+Tornano anche le note di quel momento. Quelle scritte dopo **non compaiono**, ma restano in
+`~/.var/app/io.github.red_keycard.JwlLinux/data/jwl-linux/note-scartate`. La versione tolta viene riproposta con il
+prossimo aggiornamento di JW Library o di jwl-linux.
 
 ## Rimozione
 
