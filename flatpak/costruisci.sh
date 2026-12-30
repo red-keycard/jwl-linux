@@ -8,6 +8,7 @@ ID=io.github.red_keycard.JwlLinux
 VERSIONE=0.1.1
 BASE=io.github.Jimbambuli.ApkStarter
 BASE_COMMIT=65846efeac8edc0f8bac1919dfdf527f11ce6efeb7dbca7ba48f5ef21f05c2ea   # APK Starter 0.9.7
+BASE_REF=https://jimbambuli.github.io/apk-starter/$BASE.flatpakref
 RUNTIME=org.gnome.Platform
 RAMO=51
 QUI=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -17,13 +18,32 @@ B=$LAVORO/app
 
 errore() { echo "Errore: $*" >&2; exit 1; }
 
-POSTO=$(flatpak info --show-location "$BASE" 2>/dev/null) || errore "serve APK Starter 0.9.7 installato, da cui copiare il motore."
-[ "$(flatpak info --show-commit "$BASE")" = "$BASE_COMMIT" ] || errore "APK Starter installato non è la versione fissata (0.9.7)."
+# il motore: da APK Starter se installato in quella versione, altrimenti scaricato in una cartella a parte
+if [ "$(flatpak info --show-commit "$BASE" 2>/dev/null)" = "$BASE_COMMIT" ]; then
+	MOTORE=$(flatpak info --show-location "$BASE")/files
+else
+	MOTORE=$LAVORO/motore/files
+	if [ "$(cat "$LAVORO/motore/commit" 2>/dev/null)" != "$BASE_COMMIT" ]; then
+		echo "Scarico il motore di APK Starter 0.9.7..."
+		rm -rf "$LAVORO/motore" "$LAVORO/scarico"
+		mkdir -p "$LAVORO/motore" "$LAVORO/scarico"
+		(
+			export FLATPAK_USER_DIR=$LAVORO/scarico
+			flatpak install --user -y --noninteractive --no-deps --no-related "$BASE_REF"
+			[ "$(flatpak info --user --show-commit "$BASE")" = "$BASE_COMMIT" ] ||
+				flatpak update --user -y --noninteractive --no-deps --no-related --commit="$BASE_COMMIT" "$BASE"
+			[ "$(flatpak info --user --show-commit "$BASE")" = "$BASE_COMMIT" ]
+			cp -a "$(flatpak info --user --show-location "$BASE")/files" "$LAVORO/motore/files"
+		) || errore "non riesco a ottenere APK Starter 0.9.7."
+		echo "$BASE_COMMIT" > "$LAVORO/motore/commit"
+		rm -rf "$LAVORO/scarico"
+	fi
+fi
 
 make -s -B -C "$RADICE"
 rm -rf "$B" "$LAVORO/repo"
 flatpak build-init "$B" "$ID" "$RUNTIME" "$RUNTIME" "$RAMO"
-cp -a "$POSTO/files/." "$B/files/"
+cp -a "$MOTORE/." "$B/files/"
 cd "$B/files"
 # solo il motore: niente finestra, voci di menu e metadati di APK Starter
 rm -rf bin/apk-starter include lib/debug manifest.json share/app-info share/applications share/metainfo \

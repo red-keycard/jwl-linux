@@ -72,7 +72,7 @@ così un suo aggiornamento non può interrompere le correzioni. Il resto è in q
 
 - `flatpak/jwl.py`: scarica, verifica, aggiorna e avvia JW Library;
 - `src/jwlinux.c`: correzioni e proiezione, in un modulo caricato con `LD_PRELOAD`;
-- `flatpak/costruisci.sh`: costruisce il pacchetto partendo da APK Starter 0.9.7 installato.
+- `flatpak/costruisci.sh`: costruisce il pacchetto dal motore di APK Starter 0.9.7, che scarica se manca.
 
 I sorgenti dei componenti inclusi sono elencati in [SORGENTI.md](flatpak/SORGENTI.md).
 
