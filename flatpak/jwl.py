@@ -1,0 +1,415 @@
+#!/usr/bin/python3
+"""Avvia JW Library: la scarica da jw.org la prima volta, la tiene aggiornata e applica le correzioni.
+
+Usa il motore di APK Starter (GPL-3.0, Jimbambuli) incluso nel pacchetto nella versione fissata, senza modificarne i file."""
+import fcntl
+import hashlib
+import json
+import os
+import shutil
+import sys
+import threading
+import time
+import traceback
+import urllib.request
+from pathlib import Path
+
+sys.path.insert(0, "/app/share/apk-starter")
+from apk_starter import apksig, cli, dexopt, i18n  # noqa: E402
+from apk_starter.apkinfo import read_apk_info  # noqa: E402
+from apk_starter.paths import Paths  # noqa: E402
+
+ID = "io.github.red_keycard.JwlLinux"
+PACCHETTO = "org.jw.jwlibrary.mobile"
+# certificato con cui jw.org firma JW Library: un file firmato da altri viene rifiutato
+FIRMA = "7ea74c8e1e69f235d60a23f2917a4ec19a0d1cbc73ebe4670c2ce1bae1014e5d"
+CATALOGO = ("https://b.jw-cdn.org/apis/pub-media/GETPUBMEDIALINKS"
+            "?output=json&pub=jwlb&fileformat=APK&alllangs=0&langwritten=E&txtCMSLang=E")
+HOST = (".jw-cdn.org", ".jw.org")
+MASSIMO = 1 << 30
+OGNI = 24 * 3600            # un controllo degli aggiornamenti al giorno
+CONDIZIONI = "https://www.jw.org/{}/{}/"
+
+IT = {
+    "Welcome": "Benvenuto",
+    "JW Library is not included in this program: it will be downloaded from jw.org, under its terms of use.":
+        "JW Library non è inclusa in questo programma: verrà scaricata da jw.org, alle sue condizioni d'uso.",
+    "Unofficial project, not affiliated with jw.org.": "Progetto non ufficiale, non affiliato a jw.org.",
+    "Terms of use": "Condizioni d'uso",
+    "Download and install": "Scarica e installa",
+    "Downloading JW Library… {} of {} MB": "Scarico JW Library… {} di {} MB",
+    "Checking the file…": "Controllo il file…",
+    "Preparing JW Library for this computer…": "Preparo JW Library per questo computer…",
+    "Updating JW Library…": "Aggiorno JW Library…",
+    "It did not work: {}": "Non è riuscito: {}",
+    "Try again": "Riprova",
+    "Close": "Chiudi",
+    "JW Library is already open.": "JW Library è già aperta.",
+    "jw.org cannot be reached. Check the Internet connection.":
+        "jw.org non è raggiungibile. Controlla la connessione a Internet.",
+    "the downloaded file is not the one published by jw.org": "il file scaricato non è quello pubblicato da jw.org",
+    "the answer from jw.org is not the expected one": "la risposta di jw.org non è quella prevista",
+    "not enough free space on the disk": "spazio libero insufficiente sul disco",
+}
+
+
+def _(testo):
+    return IT.get(testo, testo) if ITALIANO else testo
+
+
+ITALIANO = any((os.environ.get(v) or "").startswith("it") for v in ("LANGUAGE", "LC_ALL", "LC_MESSAGES", "LANG"))
+
+
+class Errore(Exception):
+    pass
+
+
+CHIUSA = threading.Event()      # la finestra di JW Library si è chiusa: il programma sta per finire
+
+
+class Stato:
+    """Cartella con lo scaricamento in corso, l'aggiornamento pronto e l'ultimo controllo."""
+
+    def __init__(self, paths):
+        self.dir = paths.data_home / "jwl-linux"
+        self.dir.mkdir(parents=True, exist_ok=True)
+        self.file = self.dir / "stato.json"
+        self.pronto = self.dir / "pronto.apk"
+
+    def leggi(self):
+        try:
+            d = json.loads(self.file.read_text("utf-8"))
+            return d if isinstance(d, dict) else {}
+        except (OSError, ValueError):
+            return {}
+
+    def scrivi(self, **valori):
+        tmp = self.file.with_suffix(".tmp")
+        tmp.write_text(json.dumps({**self.leggi(), **valori}), "utf-8")
+        os.replace(tmp, self.file)
+
+
+def _controlla_url(url):
+    p = urllib.request.urlparse(url)
+    if p.scheme != "https" or not (p.hostname or "").endswith(HOST):
+        raise Errore(_("the answer from jw.org is not the expected one"))
+    return url
+
+
+def _apri(url, da=0):
+    r = urllib.request.Request(_controlla_url(url), headers={"User-Agent": "jwl-linux"})
+    if da:
+        r.add_header("Range", f"bytes={da}-")
+    risposta = urllib.request.urlopen(r, timeout=30)
+    _controlla_url(risposta.geturl())           # anche dopo un reindirizzamento
+    return risposta
+
+
+def ultima_versione():
+    """(url, md5, dimensione) dell'APK che jw.org pubblica adesso."""
+    with _apri(CATALOGO) as r:
+        testo = r.read(1 << 20)
+    try:
+        f = json.loads(testo)["files"]["E"]["APK"][0]
+        url, md5, dim = f["file"]["url"], f["file"]["checksum"].lower(), int(f["filesize"])
+    except (ValueError, KeyError, IndexError, TypeError, AttributeError):
+        raise Errore(_("the answer from jw.org is not the expected one")) from None
+    if len(md5) != 32 or not all(c in "0123456789abcdef" for c in md5) or not 0 < dim < MASSIMO:
+        raise Errore(_("the answer from jw.org is not the expected one"))
+    return _controlla_url(url), md5, dim
+
+
+def scarica(stato, url, md5, dim, avanza=lambda fatti, tot: None):
+    """Scarica in un file parziale, riprendendo da dove si era fermato; restituisce il file completo e controllato."""
+    parziale = stato.dir / f"{md5}.part"
+    for vecchio in stato.dir.glob("*.part"):
+        if vecchio != parziale:
+            vecchio.unlink(missing_ok=True)
+    fatti = parziale.stat().st_size if parziale.exists() else 0
+    if fatti > dim:
+        parziale.unlink()
+        fatti = 0
+    if shutil.disk_usage(stato.dir).free < (dim - fatti) + 3 * dim:     # copia installata e codice compilato
+        raise Errore(_("not enough free space on the disk"))
+    while fatti < dim:
+        with _apri(url, fatti) as r:
+            if fatti and r.status != 206:       # il server non riprende: da capo
+                fatti = 0
+            inizio = fatti
+            with open(parziale, "ab" if fatti else "wb") as f:
+                while blocco := r.read(1 << 18):
+                    fatti += len(blocco)
+                    if fatti > dim:
+                        break
+                    f.write(blocco)
+                    avanza(fatti, dim)
+        if fatti > dim or fatti == inizio:
+            parziale.unlink(missing_ok=True)
+            raise Errore(_("the downloaded file is not the one published by jw.org"))
+    with open(parziale, "rb") as f:
+        if hashlib.file_digest(f, "md5").hexdigest() != md5:
+            parziale.unlink()
+            raise Errore(_("the downloaded file is not the one published by jw.org"))
+    return parziale
+
+
+def verifica(apk):
+    """Solo JW Library firmata da jw.org: controlla la firma di tutto il contenuto, non solo il certificato."""
+    try:
+        firma = apksig.verify(apk).cert_sha256
+        info = read_apk_info(apk, "it" if ITALIANO else None)
+    except Exception as e:
+        raise Errore(_("the downloaded file is not the one published by jw.org")) from e
+    if firma != FIRMA or info.package != PACCHETTO:
+        raise Errore(_("the downloaded file is not the one published by jw.org"))
+    return info
+
+
+def installata(paths):
+    """Codice di versione installato, 0 se manca."""
+    try:
+        if paths.apk(PACCHETTO).is_file():
+            return int(json.loads(paths.meta(PACCHETTO).read_text("utf-8"))["version_code"])
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    return 0
+
+
+def installa(paths, apk):
+    if int(verifica(apk).version_code) < installata(paths):
+        return
+    cli.install_files(paths, [apk], "it" if ITALIANO else None, os.environ, flt=dexopt.QUICK)
+
+
+def cerca_aggiornamento(paths, stato):
+    """Durante l'uso: prepara la versione nuova, che si installa al prossimo avvio. Gli errori non disturbano."""
+    try:
+        s = stato.leggi()
+        if stato.pronto.exists() or 0 <= time.time() - s.get("controllo", 0) < OGNI:
+            return
+        url, md5, dim = ultima_versione()
+        if md5 != s.get("md5"):
+            def continua(_fatti, _tot):
+                if CHIUSA.is_set():             # riprende da qui al prossimo avvio
+                    raise Errore("app chiusa")
+            apk = scarica(stato, url, md5, dim, continua)
+            try:
+                nuova = int(verifica(apk).version_code) > installata(paths)
+            except Errore:
+                apk.unlink(missing_ok=True)
+                raise
+            if nuova:
+                os.replace(apk, stato.pronto)
+            else:
+                apk.unlink()
+        stato.scrivi(controllo=time.time(), md5=md5)
+    except Exception as e:
+        print(f"jwl-linux: aggiornamento non riuscito: {e!r}", file=sys.stderr)
+
+
+def finestra(lavoro, benvenuto=False, titolo=""):
+    """Esegue lavoro(mostra) in un thread con una piccola finestra; True se è riuscito."""
+    import gi
+    gi.require_version("Gtk", "4.0")
+    from gi.repository import Gio, GLib, Gtk
+    esito = {"ok": False, "in_corso": False}
+    app = Gtk.Application(application_id=ID, flags=Gio.ApplicationFlags.NON_UNIQUE)
+
+    def attiva(a):
+        w = Gtk.ApplicationWindow(application=a, title="JW Library", default_width=460, resizable=False)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14, margin_top=28, margin_bottom=28,
+                      margin_start=28, margin_end=28)
+        icona = Gtk.Image(icon_name=ID, pixel_size=96)
+        testa = Gtk.Label(css_classes=["title-2"], label=_("Welcome") if benvenuto else titolo)
+        testo = Gtk.Label(wrap=True, justify=Gtk.Justification.CENTER, max_width_chars=46)
+        barra = Gtk.ProgressBar(visible=False)
+        lingua, pagina = ("it", "condizioni-uso") if ITALIANO else ("en", "terms-of-use")
+        link = Gtk.LinkButton(uri=CONDIZIONI.format(lingua, pagina), label=_("Terms of use"), visible=benvenuto)
+        tasto = Gtk.Button(label=_("Download and install"), halign=Gtk.Align.CENTER, visible=benvenuto,
+                           css_classes=["suggested-action", "pill"])
+        for x in (icona, testa, testo, barra, link, tasto):
+            box.append(x)
+        w.set_child(box)
+        if benvenuto:
+            testo.set_label(_("JW Library is not included in this program: it will be downloaded from jw.org, "
+                              "under its terms of use.") + "\n\n"
+                            + _("Unofficial project, not affiliated with jw.org."))
+
+        def mostra(messaggio, frazione=None):
+            def fai():
+                testo.set_label(messaggio)
+                barra.set_visible(True)
+                barra.pulse() if frazione is None else barra.set_fraction(frazione)
+                esito["pulsa"] = frazione is None
+            GLib.idle_add(fai)
+
+        def pulsa():
+            if esito.get("pulsa"):
+                barra.pulse()
+            return True
+
+        def esegui():
+            errore = None
+            try:
+                lavoro(mostra)
+            except Errore as e:
+                errore = str(e)
+            except OSError as e:                    # comprende gli errori di rete di urllib
+                rete = isinstance(e, (urllib.request.URLError, TimeoutError, ConnectionError))
+                errore = _("jw.org cannot be reached. Check the Internet connection.") if rete else str(e)
+            except Exception as e:
+                traceback.print_exc()
+                errore = str(e) or repr(e)
+            GLib.idle_add(finito, errore)
+
+        def finito(errore):
+            esito["in_corso"] = esito["pulsa"] = False
+            if errore is None:
+                esito["ok"] = True
+                w.destroy()                         # senza finestre l'applicazione termina
+                return
+            testo.set_label(_("It did not work: {}").format(errore))
+            barra.set_visible(False)
+            tasto.set_label(_("Try again"))
+            tasto.set_visible(True)
+
+        def avvia(*_a):
+            if esito["in_corso"]:
+                return
+            esito["in_corso"] = True
+            tasto.set_visible(False)
+            link.set_visible(False)
+            threading.Thread(target=esegui, daemon=True).start()
+
+        GLib.timeout_add(120, pulsa)
+        tasto.connect("clicked", avvia)
+        if not benvenuto:
+            avvia()
+        w.present()
+
+    app.connect("activate", attiva)
+    app.run([sys.argv[0]])
+    _svuota_schermo()
+    return esito["ok"]
+
+
+def _svuota_schermo():
+    """La chiusura della finestra deve arrivare allo schermo: poi questo processo aspetta solo che finisca l'app."""
+    from gi.repository import Gdk
+    if schermo := Gdk.Display.get_default():
+        schermo.sync()
+
+
+def avviso(messaggio):
+    import gi
+    gi.require_version("Gtk", "4.0")
+    from gi.repository import Gio, Gtk
+    app = Gtk.Application(application_id=ID, flags=Gio.ApplicationFlags.NON_UNIQUE)
+
+    def attiva(a):
+        w = Gtk.ApplicationWindow(application=a, title="JW Library", default_width=360, resizable=False)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=18, margin_top=24, margin_bottom=24,
+                      margin_start=24, margin_end=24)
+        box.append(Gtk.Label(label=messaggio, wrap=True))
+        b = Gtk.Button(label=_("Close"), halign=Gtk.Align.CENTER)
+        b.connect("clicked", lambda *_a: w.destroy())
+        box.append(b)
+        w.set_child(box)
+        w.present()
+    app.connect("activate", attiva)
+    app.run([sys.argv[0]])
+
+
+def prima_installazione(paths, stato):
+    def lavoro(mostra):
+        mostra(_("Downloading JW Library… {} of {} MB").format(0, "…"), 0)
+        url, md5, dim = ultima_versione()
+        ultimo = [0.0]
+
+        def avanza(fatti, tot):
+            if time.monotonic() - ultimo[0] > 0.2 or fatti == tot:
+                ultimo[0] = time.monotonic()
+                mostra(_("Downloading JW Library… {} of {} MB").format(fatti // 10**6, tot // 10**6), fatti / tot)
+        apk = scarica(stato, url, md5, dim, avanza)
+        mostra(_("Checking the file…"))
+        try:
+            verifica(apk)
+        except Errore:
+            apk.unlink(missing_ok=True)
+            raise
+        mostra(_("Preparing JW Library for this computer…"))
+        installa(paths, apk)
+        apk.unlink(missing_ok=True)
+        stato.scrivi(controllo=time.time(), md5=md5)
+    return finestra(lavoro, benvenuto=True)
+
+
+def installa_pronto(paths, stato):
+    def lavoro(mostra):
+        mostra(_("Updating JW Library…"))
+        try:
+            installa(paths, stato.pronto)
+        except Exception as e:                      # resta la versione che c'è
+            print(f"jwl-linux: aggiornamento non installato: {e!r}", file=sys.stderr)
+        stato.pronto.unlink(missing_ok=True)
+    finestra(lavoro, titolo="JW Library")
+
+
+def adatta_motore(blocco):
+    """APK Starter incluso qui serve una sola app: niente voci di menu sue, finestra con il nostro identificativo,
+    correzioni attive solo per JW Library."""
+    comando, ambiente, esegui = cli.build_command, cli.build_env, cli.run_atl
+
+    def run_atl(*a, **k):
+        try:
+            return esegui(*a, **k)
+        finally:                                    # segue solo l'ottimizzazione in sottofondo: si può riaprire subito
+            CHIUSA.set()
+            fcntl.flock(blocco, fcntl.LOCK_UN)
+
+    def build_command(*a, **k):
+        k["app_id"] = ID
+        return comando(*a, **k)
+
+    def build_env(paths, pkg, base):
+        env = ambiente(paths, pkg, base)
+        env["LD_PRELOAD"] = "/app/lib/jwl-linux/jwlinux.so"
+        env["FONTCONFIG_FILE"] = "/app/share/jwl-linux/fonts.conf"
+        if os.path.exists("/proc/driver/nvidia/version"):
+            env["LIBVA_DRIVER_NAME"] = "nessuno"    # la decodifica con la scheda NVIDIA chiude l'app
+        return env
+
+    cli.build_command, cli.build_env, cli.run_atl, cli.MENU_ENTRIES = build_command, build_env, run_atl, False
+
+
+def main(argv):
+    i18n.follow_desktop(os.environ)
+    uri = []
+    if argv[:1] == ["--uri"]:
+        uri = argv[1:2]
+    elif len(argv) == 1 and ":" in argv[0] and not argv[0].startswith("-"):
+        uri = argv
+    elif argv:                                      # installare o aprire altre app non è previsto
+        print("jwl-linux: questo programma esegue solo JW Library", file=sys.stderr)
+        return 2
+    os.environ["APK_STARTER_PROGRAM"] = "/app/bin/jwl-linux"
+    paths = Paths.from_env(os.environ)
+    i18n.setup(paths.prefix)
+    stato = Stato(paths)
+    with open(stato.dir / "aperta.lock", "w") as blocco:    # due copie insieme rovinerebbero le note
+        try:
+            fcntl.flock(blocco, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            avviso(_("JW Library is already open."))
+            return 0
+        adatta_motore(blocco)
+        if stato.pronto.exists() and installata(paths):
+            installa_pronto(paths, stato)
+        if not installata(paths) and not prima_installazione(paths, stato):
+            return 1
+        threading.Thread(target=cerca_aggiornamento, args=(paths, stato), daemon=True).start()
+        return cli.main([*(["--uri", uri[0]] if uri else []), PACCHETTO], os.environ)
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

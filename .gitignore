@@ -5,3 +5,4 @@
 *.jwpub
 *.jwlibrary
 *.log
+build/

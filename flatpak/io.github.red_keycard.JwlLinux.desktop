@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=JW Library (jwl-linux)
+Comment=Run JW Library on Linux (unofficial)
+Comment[it]=JW Library su Linux (non ufficiale)
+Exec=jwl-linux %u
+Icon=io.github.red_keycard.JwlLinux
+Terminal=false
+Categories=Education;
+MimeType=x-scheme-handler/jwlibrary;
+StartupWMClass=io.github.red_keycard.JwlLinux
