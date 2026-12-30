@@ -12,7 +12,7 @@ schermo. Progetto **non ufficiale**.
 
 ## Installazione
 
-Servono Flatpak e un PC x86_64.
+Servono Flatpak e un PC x86_64. Provata su KDE Plasma e su GNOME.
 
 1. Scarica `jwl-linux-0.1.1.flatpak` dalla pagina [Releases](https://github.com/red-keycard/jwl-linux/releases).
 2. Installalo, dalla cartella in cui l'hai scaricato:
