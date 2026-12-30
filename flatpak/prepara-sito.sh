@@ -30,11 +30,7 @@ flatpak build-update-repo --title="jwl-linux" --homepage=https://github.com/red-
 	--default-branch=stable --gpg-sign="$CHIAVE" --prune --prune-depth=3 "$REPO"
 
 touch "$SITO/.nojekyll"
-cat > "$SITO/index.html" <<HTML
-<!DOCTYPE html><html lang="it"><meta charset="utf-8"><title>jwl-linux</title>
-<meta http-equiv="refresh" content="0; url=https://github.com/red-keycard/jwl-linux">
-<a href="https://github.com/red-keycard/jwl-linux">jwl-linux</a></html>
-HTML
+cp "$QUI"/sito/* "$SITO/"
 cat > "$SITO/jwl-linux.flatpakref" <<REF
 [Flatpak Ref]
 Name=$ID

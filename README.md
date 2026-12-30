@@ -14,6 +14,9 @@ schermo. Progetto **non ufficiale**.
 
 Servono Flatpak e un PC x86_64. Provata su KDE Plasma e su GNOME.
 
+Il modo più semplice è la **[pagina di installazione](https://red-keycard.github.io/jwl-linux/)** (italiano e inglese). In
+alternativa, a mano:
+
 1. Scarica `jwl-linux-0.1.2.flatpak` dalla pagina [Releases](https://github.com/red-keycard/jwl-linux/releases).
 2. Installalo, dalla cartella in cui l'hai scaricato:
 

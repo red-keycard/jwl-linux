@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>jwl-linux: JW Library su Linux</title>
+<meta name="description" content="App non ufficiale che scarica JW Library da jw.org e la esegue su Linux. Unofficial app that downloads JW Library from jw.org and runs it on Linux.">
+<meta property="og:title" content="jwl-linux: JW Library su Linux">
+<meta property="og:description" content="App non ufficiale che scarica JW Library da jw.org e la esegue su Linux.">
+<meta property="og:image" content="https://red-keycard.github.io/jwl-linux/anteprima.png">
+<meta property="og:url" content="https://red-keycard.github.io/jwl-linux/">
+<link rel="icon" href="icona.svg" type="image/svg+xml">
+<style>
+:root{color-scheme:light dark;--viola:#5b3d87;--sfondo:#fff;--testo:#221b2d;--tenue:#62596f;--riga:#ddd6e6;--codice:#f4f1f8;--accento:#5b3d87}
+@media (prefers-color-scheme:dark){:root{--sfondo:#17131d;--testo:#eeeaf3;--tenue:#b1a7bf;--riga:#3a3246;--codice:#231d2c;--accento:#c4a9ee}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--sfondo);color:var(--testo);font:1.0625rem/1.6 system-ui,sans-serif}
+main,footer,nav{max-width:42rem;margin:0 auto;padding:0 1.25rem}
+nav{display:flex;justify-content:flex-end;gap:.25rem;padding-top:1rem}
+nav button{font:inherit;font-size:.95rem;color:var(--tenue);background:none;border:0;border-radius:.4rem;padding:.4rem .7rem;cursor:pointer}
+nav button[aria-pressed=true]{color:var(--accento);font-weight:600;text-decoration:underline;text-underline-offset:.3em}
+header{padding:2rem 0 .5rem}
+header img{display:block;width:88px;height:88px;margin-left:-5px}
+h1{font-size:clamp(1.9rem,6vw,2.6rem);line-height:1.15;letter-spacing:-.02em;margin:1.25rem 0 .75rem;text-wrap:balance}
+h2{font-size:1.3rem;line-height:1.3;margin:2.75rem 0 .75rem}
+p{margin:.75rem 0}
+a{color:var(--accento)}
+.guida{font-size:1.15rem;color:var(--tenue);max-width:34rem}
+.installa{display:inline-block;margin-top:1rem;background:var(--viola);color:#fff;font-weight:600;text-decoration:none;padding:.8rem 1.5rem;border-radius:.6rem}
+.installa:hover{background:#6d4c9e}
+:focus-visible{outline:3px solid var(--accento);outline-offset:3px}
+.nota{font-size:.95rem;color:var(--tenue)}
+.comando{display:flex;align-items:stretch;background:var(--codice);border-radius:.6rem;overflow:hidden;margin:.75rem 0}
+.comando code{flex:1;min-width:0;overflow-wrap:anywhere;padding:.85rem 1rem;font:.9rem/1.5 ui-monospace,monospace}
+.comando button{font:inherit;font-size:.9rem;font-weight:600;color:var(--accento);background:none;border:0;border-left:1px solid var(--riga);padding:0 1rem;cursor:pointer}
+ol,ul{padding-left:1.4rem}
+li{margin:.5rem 0}
+li::marker{color:var(--accento);font-weight:600}
+footer{margin-top:3rem;padding-top:1.25rem;padding-bottom:3rem;font-size:.92rem;color:var(--tenue)}
+footer::before{content:"";display:block;border-top:1px solid var(--riga);margin-bottom:1.25rem}
+[data-lingua=it] [lang=en],[data-lingua=en] section[lang=it],[data-lingua=en] div[lang=it]{display:none}
+</style>
+</head>
+<body>
+<nav aria-label="Lingua / Language" hidden>
+  <button type="button" data-imposta="it">Italiano</button>
+  <button type="button" data-imposta="en">English</button>
+</nav>
+<main>
+
+<section lang="it">
+  <header>
+    <img src="icona.svg" alt="">
+    <h1>JW Library sul tuo PC Linux</h1>
+    <p class="guida">jwl-linux scarica JW Library da jw.org, la esegue sul tuo computer e la tiene aggiornata.</p>
+    <a class="installa" href="jwl-linux.flatpakref">Installa jwl-linux</a>
+    <p class="nota">Progetto non ufficiale, non affiliato a jw.org. Gratuito, versione di prova.</p>
+  </header>
+
+  <h2>Installazione</h2>
+  <ol>
+    <li>Serve Flatpak: se non ce l'hai, segui la <a href="https://flatpak.org/setup/">guida per la tua distribuzione</a>.</li>
+    <li>Premi <strong>Installa jwl-linux</strong> e apri il file scaricato con Discover o GNOME Software.</li>
+    <li>Apri <strong>JW Library (jwl-linux)</strong> dal menu e premi <strong>Scarica e installa</strong>.</li>
+  </ol>
+  <p>Se il file non si apre, incolla questo comando nel terminale:</p>
+  <div class="comando"><code>flatpak install --user https://red-keycard.github.io/jwl-linux/jwl-linux.flatpakref</code><button type="button" data-copia="Copiato">Copia</button></div>
+  <p class="nota">Serve un PC a 64 bit (x86_64). La prima volta si scaricano circa 45 MB per l'app, 150 MB per JW Library e, se manca, 435 MB per l'ambiente GNOME 51 che la fa funzionare.</p>
+
+  <h2>Cosa fa</h2>
+  <ul>
+    <li><strong>Si aggiorna.</strong> JW Library arriva da jw.org, jwl-linux insieme alle altre app Flatpak.</li>
+    <li><strong>Usa solo il file originale.</strong> Controlla la firma digitale di JW Library prima di installarla.</li>
+    <li><strong>Proietta video e immagini</strong> su un secondo schermo. È una funzione sperimentale: provala prima di usarla in pubblico.</li>
+  </ul>
+
+  <h2>Portare le tue note</h2>
+  <p>Crea un backup sull'altro dispositivo, poi in jwl-linux apri <strong>Ricerche</strong>, premi la nuvola e scegli <strong>Ripristina backup</strong>. Il ripristino sostituisce le note già presenti.</p>
+
+  <h2>Hai già la versione 0.1.1?</h2>
+  <p>Disinstallala prima con questo comando. Note e pubblicazioni restano.</p>
+  <div class="comando"><code>flatpak uninstall --user io.github.red_keycard.JwlLinux</code><button type="button" data-copia="Copiato">Copia</button></div>
+</section>
+
+<section lang="en">
+  <header>
+    <img src="icona.svg" alt="">
+    <h1>JW Library on your Linux PC</h1>
+    <p class="guida">jwl-linux downloads JW Library from jw.org, runs it on your computer and keeps it up to date.</p>
+    <a class="installa" href="jwl-linux.flatpakref">Install jwl-linux</a>
+    <p class="nota">Unofficial project, not affiliated with jw.org. Free, test release.</p>
+  </header>
+
+  <h2>Installation</h2>
+  <ol>
+    <li>You need Flatpak. If you don't have it, follow the <a href="https://flatpak.org/setup/">guide for your distribution</a>.</li>
+    <li>Press <strong>Install jwl-linux</strong> and open the downloaded file with Discover or GNOME Software.</li>
+    <li>Open <strong>JW Library (jwl-linux)</strong> from the menu and press <strong>Download and install</strong>.</li>
+  </ol>
+  <p>If the file doesn't open, paste this command into a terminal:</p>
+  <div class="comando"><code>flatpak install --user https://red-keycard.github.io/jwl-linux/jwl-linux.flatpakref</code><button type="button" data-copia="Copied">Copy</button></div>
+  <p class="nota">Requires a 64-bit PC (x86_64). The first time it downloads about 45 MB for the app, 150 MB for JW Library and, if missing, 435 MB for the GNOME 51 runtime it needs.</p>
+
+  <h2>What it does</h2>
+  <ul>
+    <li><strong>Stays up to date.</strong> JW Library comes from jw.org, jwl-linux updates with your other Flatpak apps.</li>
+    <li><strong>Uses only the original file.</strong> It checks the digital signature of JW Library before installing it.</li>
+    <li><strong>Projects videos and images</strong> to a second screen. This is experimental: test it before using it in public.</li>
+  </ul>
+
+  <h2>Bring your notes</h2>
+  <p>Create a backup on your other device, then restore it from the cloud icon in the Personal Study tab of jwl-linux. Restoring replaces the notes already there.</p>
+
+  <h2>Already have version 0.1.1?</h2>
+  <p>Uninstall it first with this command. Your notes and publications are kept.</p>
+  <div class="comando"><code>flatpak uninstall --user io.github.red_keycard.JwlLinux</code><button type="button" data-copia="Copied">Copy</button></div>
+</section>
+</main>
+
+<footer>
+  <div lang="it">
+    <p>JW Library non è inclusa e resta soggetta alle <a href="https://www.jw.org/it/condizioni-uso/">condizioni d'uso di jw.org</a>. Il motore è <a href="https://github.com/Jimbambuli/apk-starter">APK Starter</a> di Jimbambuli, basato su <a href="https://gitlab.com/android_translation_layer/android_translation_layer">Android Translation Layer</a>.</p>
+    <p><a href="https://github.com/red-keycard/jwl-linux">Codice sorgente</a> · <a href="https://github.com/red-keycard/jwl-linux/issues">Segnala un problema</a> · Licenza GPL-3.0-or-later</p>
+  </div>
+  <div lang="en">
+    <p>JW Library is not included and remains subject to the <a href="https://www.jw.org/en/terms-of-use/">jw.org terms of use</a>. The engine is <a href="https://github.com/Jimbambuli/apk-starter">APK Starter</a> by Jimbambuli, based on <a href="https://gitlab.com/android_translation_layer/android_translation_layer">Android Translation Layer</a>.</p>
+    <p><a href="https://github.com/red-keycard/jwl-linux">Source code</a> · <a href="https://github.com/red-keycard/jwl-linux/issues">Report a problem</a> · GPL-3.0-or-later license</p>
+  </div>
+</footer>
+<script>
+const radice = document.documentElement, pulsanti = document.querySelectorAll('[data-imposta]');
+function lingua(l) {
+  radice.dataset.lingua = radice.lang = l;
+  document.title = l === 'it' ? 'jwl-linux: JW Library su Linux' : 'jwl-linux: JW Library on Linux';
+  pulsanti.forEach(p => p.setAttribute('aria-pressed', p.dataset.imposta === l));
+}
+pulsanti.forEach(p => p.addEventListener('click', () => { lingua(p.dataset.imposta); history.replaceState(null, '', '#' + p.dataset.imposta); }));
+document.querySelector('nav').hidden = false;
+const chiesta = location.hash.slice(1);
+lingua(['it', 'en'].includes(chiesta) ? chiesta : navigator.language.startsWith('it') ? 'it' : 'en');
+document.querySelectorAll('[data-copia]').forEach(p => p.addEventListener('click', async () => {
+  const codice = p.previousElementSibling, prima = p.textContent;
+  try { await navigator.clipboard.writeText(codice.textContent); p.textContent = p.dataset.copia; setTimeout(() => p.textContent = prima, 2000); }
+  catch { getSelection().selectAllChildren(codice); }
+}));
+</script>
+</body>
+</html>
