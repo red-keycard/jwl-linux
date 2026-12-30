@@ -1,0 +1,9 @@
+[Flatpak Ref]
+Name=io.github.red_keycard.JwlLinux
+Branch=stable
+Title=jwl-linux
+Url=https://red-keycard.github.io/jwl-linux/repo/
+Homepage=https://github.com/red-keycard/jwl-linux
+RuntimeRepo=https://dl.flathub.org/repo/flathub.flatpakrepo
+IsRuntime=false
+GPGKey=mDMEazUhWxYJKwYBBAHaRw8BAQdAGBmp/h0/DAltSMHsgdhu3aM03XjCHKHQOCLf1967Cfa0F2p3bC1saW51eCBhZ2dpb3JuYW1lbnRpiJAEExYKADgWIQSkFOCzj4b7gTA1755eACLEzZsAegUCazUhWwIbAwULCQgHAgYVCgkICwIEFgIDAQIeAQIXgAAKCRBeACLEzZsAeqyHAP0SwoM0KHP2I16ubNV3rgMo+EIeZzpUFA+vm0t5KGPwIAEA3GYatxxKQ02nX2q2sL9lSmjEEQ72lu6OPpdhSq4Ruwk=
