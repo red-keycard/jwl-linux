@@ -1,15 +1,29 @@
 # jwl-linux: JW Library su Linux
 
-Script **non ufficiale** che fa funzionare l'app Android JW Library su Linux tramite
-[APK Starter](https://github.com/Jimbambuli/apk-starter), con alcune correzioni e la proiezione sul secondo schermo.
+**Correzioni e proiezione sul secondo schermo** per usare l'app Android JW Library su Linux con
+[APK Starter](https://github.com/Jimbambuli/apk-starter). Progetto **non ufficiale**.
 
-> Questo progetto non è affiliato a jw.org né approvato dai suoi editori. **Non contiene JW Library**: l'app va
-> scaricata dal sito ufficiale, alle sue condizioni d'uso.
+## Cosa scarichi da qui
+
+**Non è una versione modificata di APK Starter e non contiene JW Library.** È un componente aggiuntivo: un installer e
+un piccolo modulo che si affianca ai programmi originali, senza cambiarli.
+
+| Cosa | Da dove arriva | Modificato? |
+|---|---|---|
+| **APK Starter**, il programma che esegue le app Android | dal repository del suo autore; se manca, lo installa `installa.sh` | No |
+| **JW Library**, l'app | da jw.org: scarichi tu l'APK | No |
+| **Correzioni e secondo schermo** | da questo progetto | - |
+
+APK Starter continua quindi ad aggiornarsi dal suo autore con `flatpak update`, e puoi togliere le nostre aggiunte in
+qualsiasi momento.
+
+> Questo progetto non è affiliato a jw.org né approvato dai suoi editori. L'app va scaricata dal sito ufficiale, alle
+> sue condizioni d'uso.
 
 ## Cosa aggiunge
 
-- **Secondo schermo (sperimentale)**: con un monitor o un proiettore collegato in modalità *estesa*, video e immagini aperti nell'app
-  vanno a tutto schermo sul secondo schermo. I comandi restano sul primo. Il pulsante in alto interrompe o riprende la
+- **Secondo schermo (sperimentale)**: con un monitor o un proiettore collegato in modalità *estesa*, video e
+  immagini aperti nell'app vanno a tutto schermo sul secondo schermo. I comandi restano sul primo. Il pulsante in alto interrompe o riprende la
   proiezione; chiudendo il video o l'immagine, la proiezione si chiude da sola.
 - **Correzioni** (provate con APK Starter 0.9.7):
   - chiusura improvvisa quando si lascia un testo prima che sia caricato (`free(): invalid pointer`);
@@ -21,15 +35,31 @@ Script **non ufficiale** che fa funzionare l'app Android JW Library su Linux tra
 
 Servono Flatpak e un PC x86_64.
 
+Scarica prima questo progetto:
+
+```bash
+git clone https://github.com/red-keycard/jwl-linux.git
+cd jwl-linux
+```
+
+### Hai già JW Library in APK Starter
+
+Fai un backup dall'app, chiudila ed esegui:
+
+```bash
+./installa.sh
+```
+
+Aggiunge solo le correzioni e il secondo schermo: note e pubblicazioni restano al loro posto.
+
+### Parti da zero
+
 1. Scarica l'APK di JW Library dal [sito ufficiale](https://www.jw.org/it/guida-online/jw-library/android/installazione-manuale-jw-library-android/).
-2. Dalla cartella di questo progetto:
+2. Esegui l'installer indicando il file. Installa anche APK Starter, se manca:
 
    ```bash
    ./installa.sh ~/Scaricati/JWLibrary.apk
    ```
-
-Se JW Library è già installata in APK Starter basta `./installa.sh`: note e pubblicazioni restano al loro posto. Fai
-comunque prima un backup dall'app.
 
 ## Stato della proiezione
 
@@ -47,12 +77,14 @@ Starter: dopo un aggiornamento potrebbe disattivarsi. Se trovi un problema, apri
 
 ## Rimozione
 
-`./disinstalla.sh` toglie le correzioni e lascia APK Starter, l'app e i tuoi dati.
+`./disinstalla.sh` toglie le correzioni e il secondo schermo, e lascia APK Starter, l'app e i tuoi dati.
 
 ## Come funziona
 
 `src/jwlinux.c` è un piccolo modulo caricato con `LD_PRELOAD`. Non modifica l'app né APK Starter. `jwlinux.so` è la
 versione già compilata; se ci sono `gcc` e `make`, l'installer la ricompila dal sorgente.
+
+Le correzioni valgono per tutte le app aperte con APK Starter; il secondo schermo si attiva solo con JW Library.
 
 ## Riconoscimenti
 
