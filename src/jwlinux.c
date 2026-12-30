@@ -372,8 +372,17 @@ static void aggiorna_pulsante(int visibile)
 		p_gtk_button_set_label(pulsante, (era_fermata = fermata) ? "Proietta sul secondo schermo" : "Interrompi proiezione");
 }
 
+/* l'app si chiude: GTK distrugge la finestra e i suoi widget, che da qui in poi non vanno piu' usati */
+static void principale_distrutta(Obj *w, void *x)
+{
+	principale = pulsante = NULL;
+	chiudi_proiezione();
+}
+
 static int controlla(void *x)
 {
+	if (!principale)
+		return 0;
 	Obj *dove = altro_schermo(), *trovato = NULL;
 	/* la finestra nuova prende il fuoco quando compare: la tastiera deve restare ai comandi dell'app */
 	if (proiezione && ridai_fuoco && ridai_fuoco--) {
@@ -443,6 +452,7 @@ Obj *gtk_application_window_new(Obj *applicazione)
 		    "button.jwl-pulsante label{color:#fff}");
 		p_gtk_style_context_add_provider_for_display(p_gtk_widget_get_display(finestra), css, 800);
 		p_g_object_unref(css);
+		p_g_signal_connect_data(finestra, "destroy", principale_distrutta, NULL, NULL, 0);
 		p_g_timeout_add(250, controlla, NULL);
 	}
 	return finestra;
