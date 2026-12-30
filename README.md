@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="flatpak/io.github.red_keycard.JwlLinux.svg" width="128" alt="Icona di jwl-linux: un libro aperto su sfondo viola">
+</p>
+
 # jwl-linux: JW Library su Linux
 
 Un'app Flatpak che **scarica JW Library da jw.org e la esegue su Linux**, con correzioni e proiezione sul secondo
