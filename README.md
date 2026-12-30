@@ -14,21 +14,34 @@ schermo. Progetto **non ufficiale**.
 
 Servono Flatpak e un PC x86_64. Provata su KDE Plasma e su GNOME.
 
-1. Scarica `jwl-linux-0.1.1.flatpak` dalla pagina [Releases](https://github.com/red-keycard/jwl-linux/releases).
+1. Scarica `jwl-linux-0.1.2.flatpak` dalla pagina [Releases](https://github.com/red-keycard/jwl-linux/releases).
 2. Installalo, dalla cartella in cui l'hai scaricato:
 
    ```bash
-   flatpak install --user ./jwl-linux-0.1.1.flatpak
+   flatpak install --user ./jwl-linux-0.1.2.flatpak
    ```
 
    Se manca, Flatpak scarica anche l'ambiente GNOME 51 da Flathub.
 3. Apri **JW Library (jwl-linux)** dal menu e premi **Scarica e installa** (circa 150 MB).
+
+### Se hai la 0.1.1
+
+La 0.1.1 non si aggiorna da sola. Disinstallala **senza** `--delete-data`, così note e pubblicazioni restano, poi segui
+i passi qui sopra:
+
+```bash
+flatpak uninstall --user io.github.red_keycard.JwlLinux
+```
+
+Non installare la nuova sopra la vecchia: funzionerebbe, ma senza il controllo della firma sugli aggiornamenti.
 
 ## Cosa fa
 
 - **Esegue solo JW Library**, con dati separati dalle altre app.
 - **Tiene aggiornata JW Library**: controlla jw.org al massimo una volta al giorno, scarica la versione nuova mentre usi
   l'app e la installa all'avvio successivo.
+- **Si aggiorna con le altre app Flatpak**: da Discover, da GNOME Software o con `flatpak update`. Gli aggiornamenti sono
+  firmati e Flatpak rifiuta quelli con una firma diversa.
 - **Accetta solo il file originale**: controlla la firma digitale di jw.org e rifiuta file modificati o incompleti.
 - **Secondo schermo (sperimentale)**: con un monitor o un proiettore in modalità *estesa*, video e immagini aperti
   nell'app vanno a tutto schermo sul secondo schermo. I comandi restano sul primo e un pulsante in alto interrompe o
@@ -58,8 +71,6 @@ Nell'app: **Ricerche → icona della nuvola → Ripristina backup**.
 - Se riduci a icona l'app, il video va in pausa, come su Android.
 - Con lo schermo in modalità *duplicata* la proiezione resta spenta. Le playlist non sono state verificate.
 - Dopo un cambio di tema e un ripristino l'elenco delle note può apparire vuoto: cambia sezione e torna in Ricerche.
-- **jwl-linux non si aggiorna ancora da solo**: per una versione nuova scarica il pacchetto e ripeti l'installazione. I
-  dati restano.
 
 ## Rimozione
 
@@ -76,7 +87,8 @@ così un suo aggiornamento non può interrompere le correzioni. Il resto è in q
 
 - `flatpak/jwl.py`: scarica, verifica, aggiorna e avvia JW Library;
 - `src/jwlinux.c`: correzioni e proiezione, in un modulo caricato con `LD_PRELOAD`;
-- `flatpak/costruisci.sh`: costruisce il pacchetto dal motore di APK Starter 0.9.7, che scarica se manca.
+- `flatpak/costruisci.sh`: costruisce il pacchetto dal motore di APK Starter 0.9.7, che scarica se manca;
+- `flatpak/prepara-sito.sh`: prepara l'archivio firmato degli aggiornamenti.
 
 I sorgenti dei componenti inclusi sono elencati in [SORGENTI.md](flatpak/SORGENTI.md).
 
