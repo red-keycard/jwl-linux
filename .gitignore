@@ -1,0 +1,7 @@
+# mai pubblicare l app ne i suoi dati
+*.apk
+*.apks
+*.xapk
+*.jwpub
+*.jwlibrary
+*.log
