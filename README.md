@@ -17,11 +17,11 @@ Servono Flatpak e un PC x86_64. Provata su KDE Plasma e su GNOME.
 Il modo più semplice è la **[pagina di installazione](https://red-keycard.github.io/jwl-linux/)** (italiano e inglese). In
 alternativa, a mano:
 
-1. Scarica `jwl-linux-0.1.4.flatpak` dalla pagina [Releases](https://github.com/red-keycard/jwl-linux/releases).
+1. Scarica `jwl-linux-0.1.5.flatpak` dalla pagina [Releases](https://github.com/red-keycard/jwl-linux/releases).
 2. Installalo, dalla cartella in cui l'hai scaricato:
 
    ```bash
-   flatpak install --user ./jwl-linux-0.1.4.flatpak
+   flatpak install --user ./jwl-linux-0.1.5.flatpak
    ```
 
    Se manca, Flatpak scarica anche l'ambiente GNOME 51 da Flathub.
@@ -41,8 +41,9 @@ Non installare la nuova sopra la vecchia: funzionerebbe, ma senza il controllo d
 ## Cosa fa
 
 - **Esegue solo JW Library**, con dati separati dalle altre app.
-- **Tiene aggiornata JW Library**: controlla jw.org al massimo una volta al giorno, scarica la versione nuova mentre usi
-  l'app e la installa all'avvio successivo.
+- **Tiene aggiornata JW Library**: controlla jw.org al massimo una volta al giorno e dopo ogni aggiornamento di
+  jwl-linux. Scarica la versione nuova mentre usi l'app, mostra l'avanzamento in basso e la installa quando la riapri.
+  Servono circa 1,6 GB liberi.
 - **Torna indietro se serve**: se una versione nuova di JW Library si blocca due volte di fila appena aperta, rimette da
   sola quella precedente, con le note com'erano prima dell'aggiornamento.
 - **Si aggiorna con le altre app Flatpak**: da Discover, da GNOME Software o con `flatpak update`. Gli aggiornamenti sono

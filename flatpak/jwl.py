@@ -4,6 +4,7 @@
 Usa il motore di APK Starter (GPL-3.0, Jimbambuli) incluso nel pacchetto in una versione fissata, con le correzioni di src/motore."""
 import fcntl
 import hashlib
+import http.client
 import json
 import os
 import shutil
@@ -27,6 +28,7 @@ CATALOGO = ("https://b.jw-cdn.org/apis/pub-media/GETPUBMEDIALINKS"
             "?output=json&pub=jwlb&fileformat=APK&alllangs=0&langwritten=E&txtCMSLang=E")
 HOST = (".jw-cdn.org", ".jw.org")
 MASSIMO = 1 << 30
+TENTATIVI = 10              # se la rete cade durante lo scaricamento in sottofondo, uno al minuto
 OGNI = 24 * 3600            # un controllo degli aggiornamenti al giorno
 AVVIO = 120                 # secondi: una versione nuova che si blocca prima, due volte di fila, viene tolta
 CONSERVA = 14 * 24 * 3600   # per quanto resta da parte la versione precedente
@@ -60,6 +62,10 @@ IT = {
     "they were before the update. It will be updated when a fix is available.":
         "La nuova versione di JW Library non funziona ancora su questo computer. È tornata quella precedente, con le "
         "note com'erano prima dell'aggiornamento. Si aggiornerà quando ci sarà una correzione.",
+    "Downloading the new version of JW Library… {}%": "Scarico la nuova versione di JW Library… {}%",
+    "The new version of JW Library is ready: close and reopen the app.":
+        "La nuova versione di JW Library è pronta: chiudi e riapri l'app.",
+    "JW Library was not updated: {}": "JW Library non è stata aggiornata: {}",
     "There is no previous version to go back to.": "Non c'è una versione precedente a cui tornare.",
 }
 
@@ -75,6 +81,10 @@ class Errore(Exception):
     pass
 
 
+class Chiusa(Exception):
+    """L'app si è chiusa durante lo scaricamento."""
+
+
 FALLITA = threading.Event()     # la versione nuova si è bloccata due volte: va rimessa quella di prima
 CHIUSA = threading.Event()      # la finestra di JW Library si è chiusa: il programma sta per finire
 
@@ -87,6 +97,8 @@ class Stato:
         self.dir.mkdir(parents=True, exist_ok=True)
         self.file = self.dir / "stato.json"
         self.uno = threading.Lock()
+        self.avviso = self.dir / "avviso"               # messaggio che jwlinux.so mostra nella finestra dell'app
+        self.rimandato = ""                             # perché l'aggiornamento pronto non è stato installato
         self.pronto = self.dir / "pronto.apk"
         self.precedente = self.dir / "precedente"       # versione e dati di prima dell'ultimo aggiornamento
         self.scartate = self.dir / "note-scartate"      # note scritte con una versione poi tolta
@@ -103,6 +115,13 @@ class Stato:
             tmp = self.file.with_suffix(".tmp")
             tmp.write_text(json.dumps({**self.leggi(), **valori}), "utf-8")
             os.replace(tmp, self.file)
+
+
+    def mostra(self, tipo, testo):
+        """Tipo: s = scaricamento, p = pronto, e = errore. Chi chiude l'avviso non rivede lo stesso tipo."""
+        tmp = self.avviso.with_suffix(".tmp")
+        tmp.write_text(tipo + testo, "utf-8")
+        os.replace(tmp, self.avviso)
 
 
 def _controlla_url(url):
@@ -285,15 +304,34 @@ def cerca_aggiornamento(paths, stato):
         s = stato.leggi()
         if s.get("tolta_da") and s["tolta_da"] != edizione():   # jwl-linux è cambiato: la versione tolta va riprovata
             stato.scrivi(tolta_da="", md5="", controllo=0)
-            s = stato.leggi()
-        if stato.pronto.exists() or 0 <= time.time() - s.get("controllo", 0) < OGNI:
+        if s.get("edizione") != edizione():         # dopo un aggiornamento di jwl-linux si controlla subito
+            stato.scrivi(edizione=edizione(), controllo=0)
+        s = stato.leggi()
+        if stato.pronto.exists():
+            if stato.rimandato:
+                stato.mostra("e", _("JW Library was not updated: {}").format(stato.rimandato))
+            return
+        if 0 <= time.time() - s.get("controllo", 0) < OGNI:
             return
         url, md5, dim = ultima_versione()
         if md5 != s.get("md5"):
-            def continua(_fatti, _tot):
+            ultima = [-1]
+
+            def continua(fatti, tot):
                 if CHIUSA.is_set():             # riprende da qui al prossimo avvio
-                    raise Errore("app chiusa")
-            apk = scarica(stato, url, md5, dim, continua)
+                    raise Chiusa
+                if fatti * 100 // tot != ultima[0]:
+                    ultima[0] = fatti * 100 // tot
+                    stato.mostra("s", _("Downloading the new version of JW Library… {}%").format(ultima[0]))
+            for tentativo in range(1, TENTATIVI + 1):
+                try:
+                    apk = scarica(stato, url, md5, dim, continua)
+                    break
+                except (OSError, http.client.HTTPException):
+                    if tentativo == TENTATIVI:
+                        raise Errore(_("jw.org cannot be reached. Check the Internet connection.")) from None
+                    if CHIUSA.wait(60):
+                        raise Chiusa from None
             try:
                 nuova = int(verifica(apk).version_code) > installata(paths)
             except Errore:
@@ -301,11 +339,17 @@ def cerca_aggiornamento(paths, stato):
                 raise
             if nuova:
                 os.replace(apk, stato.pronto)
+                stato.mostra("p", _("The new version of JW Library is ready: close and reopen the app."))
             else:
                 apk.unlink()
+                stato.avviso.unlink(missing_ok=True)
         stato.scrivi(controllo=time.time(), md5=md5)
+    except Chiusa:
+        pass
     except Exception as e:
         print(f"jwl-linux: aggiornamento non riuscito: {e!r}", file=sys.stderr)
+        if isinstance(e, Errore):                   # senza rete al controllo, invece, non si disturba
+            stato.mostra("e", _("JW Library was not updated: {}").format(e))
 
 
 def finestra(lavoro, benvenuto=False, titolo=""):
@@ -454,6 +498,7 @@ def installa_pronto(paths, stato):
         except (OSError, shutil.Error, Errore) as e:    # senza copia niente aggiornamento: si riprova al prossimo avvio
             print(f"jwl-linux: aggiornamento rimandato: {e!r}", file=sys.stderr)
             shutil.rmtree(stato.dir / "precedente.tmp", ignore_errors=True)
+            stato.rimandato = str(e)
             return
         try:
             installa(paths, stato.pronto)
@@ -504,6 +549,7 @@ def adatta_motore(blocco, stato):
     def build_env(paths, pkg, base):
         env = ambiente(paths, pkg, base)
         env["LD_PRELOAD"] = "/app/lib/jwl-linux/jwlinux.so"
+        env["JWL_AVVISO"] = str(stato.avviso)
         env["FONTCONFIG_FILE"] = "/app/share/jwl-linux/fonts.conf"
         if os.path.exists("/proc/driver/nvidia/version"):
             env["LIBVA_DRIVER_NAME"] = "nessuno"    # la decodifica con la scheda NVIDIA chiude l'app
@@ -549,6 +595,7 @@ def main(argv):
             installa_pronto(paths, stato)
         if not installata(paths) and not prima_installazione(paths, stato):
             return 1
+        stato.avviso.unlink(missing_ok=True)
         threading.Thread(target=cerca_aggiornamento, args=(paths, stato), daemon=True).start()
         comando = [*(["--uri", uri[0]] if uri else []), PACCHETTO]
         rc = cli.main(comando, os.environ)

@@ -34,6 +34,7 @@ typedef struct { float x, y, w, h; } Rett;
 	F(void, gtk_widget_set_halign, Obj *, int) \
 	F(void, gtk_widget_set_valign, Obj *, int) \
 	F(void, gtk_widget_set_margin_top, Obj *, int) \
+	F(void, gtk_widget_set_margin_bottom, Obj *, int) \
 	F(void, gtk_widget_set_focusable, Obj *, int) \
 	F(void, gtk_widget_set_cursor_from_name, Obj *, const char *) \
 	F(void, gtk_widget_add_css_class, Obj *, const char *) \
@@ -374,10 +375,56 @@ static void aggiorna_pulsante(int visibile)
 		p_gtk_button_set_label(pulsante, (era_fermata = fermata) ? "Proietta sul secondo schermo" : "Interrompi proiezione");
 }
 
+/* ---- avviso sull'aggiornamento di JW Library ----
+ * Lo scrive flatpak/jwl.py nel file JWL_AVVISO: la prima lettera e' il tipo, il resto il testo. Un clic lo chiude. */
+static Obj *avviso;
+static char avviso_tipo, avviso_chiuso;
+
+static void avviso_premuto(Obj *b, void *x)
+{
+	avviso_chiuso = avviso_tipo;
+	p_gtk_widget_set_visible(avviso, 0);
+}
+
+static void aggiorna_avviso(void)
+{
+	static char ultimo[512];
+	static unsigned giro;
+	const char *percorso = getenv("JWL_AVVISO");
+	if (!percorso || giro++ % 4) /* una volta al secondo */
+		return;
+	char testo[sizeof ultimo] = "";
+	FILE *f = fopen(percorso, "r");
+	if (f) {
+		testo[fread(testo, 1, sizeof testo - 1, f)] = 0;
+		fclose(f);
+	}
+	if (!strcmp(testo, ultimo))
+		return;
+	if (!avviso) {
+		Obj *figlio = p_gtk_window_get_child(principale);
+		if (!figlio || !e_tipo(figlio, "GtkOverlay"))
+			return;
+		avviso = p_gtk_button_new_with_label("");
+		p_gtk_widget_add_css_class(avviso, "jwl-pulsante");
+		p_gtk_widget_set_halign(avviso, 3 /* CENTER */);
+		p_gtk_widget_set_valign(avviso, 2 /* END */);
+		p_gtk_widget_set_margin_bottom(avviso, 76); /* sopra la barra delle sezioni di JW Library 15 */
+		p_gtk_widget_set_focusable(avviso, 0);
+		p_g_signal_connect_data(avviso, "clicked", avviso_premuto, NULL, NULL, 0);
+		p_gtk_overlay_add_overlay(figlio, avviso);
+	}
+	strcpy(ultimo, testo);
+	avviso_tipo = testo[0];
+	if (testo[0])
+		p_gtk_button_set_label(avviso, testo + 1);
+	p_gtk_widget_set_visible(avviso, testo[0] && avviso_tipo != avviso_chiuso);
+}
+
 /* l'app si chiude: GTK distrugge la finestra e i suoi widget, che da qui in poi non vanno piu' usati */
 static void principale_distrutta(Obj *w, void *x)
 {
-	principale = pulsante = NULL;
+	principale = pulsante = avviso = NULL;
 	chiudi_proiezione();
 }
 
@@ -385,6 +432,7 @@ static int controlla(void *x)
 {
 	if (!principale)
 		return 0;
+	aggiorna_avviso();
 	Obj *dove = altro_schermo(), *trovato = NULL;
 	/* la finestra nuova prende il fuoco quando compare: la tastiera deve restare ai comandi dell'app */
 	if (proiezione && ridai_fuoco && ridai_fuoco--) {
