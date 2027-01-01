@@ -7,6 +7,7 @@
  *   3. surface_view_widget_set_texture(): i fotogrammi dei video, da copiare sul secondo schermo
  *   4. gtk_application_window_new():     avvia il controllo del secondo schermo
  *   5. activity_pages_add_dialog():      dopo un cambio di tema i riquadri (es. "Ripristina backup") tornano visibili
+ *   6. webkit_web_context_register_uri_scheme(): le richieste interne dell'app (JW Library 26) si servono in parallelo
  * Se una versione futura non ha piu' questi simboli, la funzione relativa resta semplicemente inattiva.
  *
  * GTK e' gia' nel processo: i simboli si cercano a runtime, quindi per compilare basta gcc (vedi Makefile).
@@ -518,4 +519,52 @@ Obj *gtk_application_window_new(Obj *applicazione)
 		p_g_timeout_add(250, controlla, NULL);
 	}
 	return finestra;
+}
+
+/* ---- richieste interne di JW Library 26 (host .localhost) ----
+ * Insieme alla correzione di WebView (src/motore/atl.patch): il motore conserva la prima risposta per indirizzo, e
+ * per questi host e' solo un segnaposto. Qui la ricerca della risposta conservata va a vuoto, cosi' il motore chiede
+ * all'app su un thread per ogni richiesta: la pagina non si ferma e richieste uguali non si scambiano la risposta. */
+static void (*intercetta_motore)(Obj *, void *);
+static int salta_conservata;
+
+static int host_interno(const char *u)
+{
+	static const char inizio[] = "atl-intercept://", fine[] = ".localhost";
+	if (!u || strncmp(u, inizio, sizeof inizio - 1))
+		return 0;
+	u += sizeof inizio - 1;
+	size_t n = strcspn(u, "/?#:");
+	return n >= sizeof fine - 1 && !strncmp(u + n - (sizeof fine - 1), fine, sizeof fine - 1);
+}
+
+const char *webkit_uri_scheme_request_get_uri(Obj *richiesta)
+{
+	static const char *(*vera)(Obj *);
+	if (!vera)
+		vera = dlsym(RTLD_NEXT, "webkit_uri_scheme_request_get_uri");
+	if (salta_conservata) {         /* la prima lettura e' la ricerca, la seconda l'indirizzo da chiedere all'app */
+		salta_conservata = 0;
+		return "atl-intercept:";
+	}
+	return vera(richiesta);
+}
+
+static void intercetta(Obj *richiesta, void *dati)
+{
+	salta_conservata = host_interno(webkit_uri_scheme_request_get_uri(richiesta));
+	intercetta_motore(richiesta, dati);
+	salta_conservata = 0;
+}
+
+void webkit_web_context_register_uri_scheme(Obj *contesto, const char *schema, void (*f)(Obj *, void *), void *dati, void *libera)
+{
+	static void (*vera)(Obj *, const char *, void (*)(Obj *, void *), void *, void *);
+	if (!vera)
+		vera = dlsym(RTLD_NEXT, "webkit_web_context_register_uri_scheme");
+	if (schema && !strcmp(schema, "atl-intercept")) {
+		intercetta_motore = f;
+		f = intercetta;
+	}
+	vera(contesto, schema, f, dati, libera);
 }

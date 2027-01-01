@@ -5,10 +5,12 @@
 set -euo pipefail
 
 ID=io.github.red_keycard.JwlLinux
-VERSIONE=0.1.3
+VERSIONE=0.1.4
 BASE=io.github.Jimbambuli.ApkStarter
 BASE_COMMIT=65846efeac8edc0f8bac1919dfdf527f11ce6efeb7dbca7ba48f5ef21f05c2ea   # APK Starter 0.9.7
 BASE_REF=https://jimbambuli.github.io/apk-starter/$BASE.flatpakref
+ATL_COMMIT=2427ad4a3c83c96afd5a6ce98540f947cee5093d   # i sorgenti di quel motore, per le classi corrette
+ATL_REPO=https://github.com/Jimbambuli/android_translation_layer.git
 RUNTIME=org.gnome.Platform
 RAMO=51
 QUI=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -40,6 +42,14 @@ else
 	fi
 fi
 
+if [ "$(git -C "$LAVORO/atl" rev-parse HEAD 2>/dev/null)" != "$ATL_COMMIT" ]; then
+	echo "Scarico i sorgenti di Android Translation Layer..."
+	rm -rf "$LAVORO/atl"
+	git init -q "$LAVORO/atl"
+	git -C "$LAVORO/atl" fetch -q --depth 1 "$ATL_REPO" "$ATL_COMMIT"
+	git -C "$LAVORO/atl" checkout -q --detach FETCH_HEAD
+fi
+
 make -s -B -C "$RADICE"
 rm -rf "$B" "$LAVORO/repo"
 flatpak build-init "$B" "$ID" "$RUNTIME" "$RUNTIME" "$RAMO"
@@ -48,6 +58,7 @@ cd "$B/files"
 # solo il motore: niente finestra, voci di menu e metadati di APK Starter
 rm -rf bin/apk-starter include lib/debug manifest.json share/app-info share/applications share/metainfo \
 	share/icons share/locale share/runtime
+"$RADICE/src/motore/compila.sh" "$LAVORO/atl" "$B/files" "$LAVORO/classi"
 install -Dm755 "$QUI/jwl.py" bin/jwl-linux
 install -Dm755 "$RADICE/jwlinux.so" lib/jwl-linux/jwlinux.so
 install -Dm644 "$RADICE/jwl-linux-fonts.conf" share/jwl-linux/fonts.conf

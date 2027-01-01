@@ -1,0 +1,145 @@
+--- a/src/api-impl/android/app/Activity.java
++++ b/src/api-impl/android/app/Activity.java
+@@ -285,8 +285,13 @@
+ 		return (Application)getApplicationContext();
+ 	}
+ 
+-	public WindowManager getWindowManager() {
+-		return new WindowManagerImpl();
++	/* like AOSP: the same object for the whole life of the activity (wry compares it to find its activity) */
++	private WindowManager windowManager;
++
++	public synchronized WindowManager getWindowManager() {
++		if (windowManager == null)
++			windowManager = new WindowManagerImpl();
++		return windowManager;
+ 	}
+ 
+ 	/* AOSP Activity.getVoiceInteractor(): the interactor of the voice interaction session the activity runs in,
+@@ -604,9 +609,48 @@
+ 	/* the requests the file dialog answers for DocumentsUI (DocumentsPicker), by request code */
+ 	private final android.util.SparseArray<Intent> fileChooserRequests = new android.util.SparseArray<>();
+ 
++	/* the files of ACTION_SEND requests that wait for the save dialog */
++	private final android.util.SparseArray<Uri> sharedStreams = new android.util.SparseArray<>();
++
++	private void saveShared(Intent intent, Uri stream, int requestCode) {
++		String name = null;
++		try (android.database.Cursor c = getContentResolver().query(stream, new String[] {"_display_name"}, null, null, null)) {
++			if (c != null && c.moveToFirst())
++				name = c.getString(0);
++		} catch (RuntimeException e) {
++			Slog.w(TAG, "no name for " + stream + ": " + e);
++		}
++		if (name == null || name.isEmpty())
++			name = stream.getLastPathSegment();
++		name = android.os.FileUtils.buildValidFatFilename(new java.io.File(name != null ? name : "file").getName());
++		sharedStreams.put(requestCode, stream);
++		nativeFileChooser(1 /*GTK_FILE_CHOOSER_ACTION_SAVE*/, null, name, null, false, requestCode);
++	}
++
++	private boolean copyShared(Uri stream, java.io.File file) {
++		try (java.io.InputStream in = getContentResolver().openInputStream(stream);
++		     java.io.OutputStream out = new java.io.FileOutputStream(file)) {
++			byte[] buffer = new byte[65536];
++			for (int n; (n = in.read(buffer)) > 0;)
++				out.write(buffer, 0, n);
++			return true;
++		} catch (IOException | RuntimeException e) {
++			Slog.e(TAG, "cannot save " + file + ": " + e);
++			android.widget.Toast.makeText(this, file.getName() + ": " + e.getMessage(), android.widget.Toast.LENGTH_LONG).show();
++			return false;
++		}
++	}
++
+ 	// callback from native code; no uris: the user cancelled (DocumentsUI: RESULT_CANCELED without data)
+ 	@Export
+ 	protected void fileChooserResultCallback(int requestCode, String[] uris) {
++		Uri shared = sharedStreams.get(requestCode);
++		if (shared != null) {
++			sharedStreams.remove(requestCode);
++			boolean saved = uris != null && uris.length > 0 && copyShared(shared, new java.io.File(Uri.parse(uris[0]).getPath()));
++			dispatchActivityResult(null, requestCode, saved ? RESULT_OK : RESULT_CANCELED, null, "fileChooserResult");
++			return;
++		}
+ 		Intent request = fileChooserRequests.get(requestCode);
+ 		fileChooserRequests.remove(requestCode);
+ 		Intent data = (request == null || uris == null || uris.length == 0) ? null : DocumentsPicker.getPickResult(request, uris);
+@@ -710,6 +754,13 @@
+ 			fileChooserRequests.put(requestCode, intent);
+ 			nativeFileChooser(DocumentsPicker.dialogAction(intent), DocumentsPicker.dialogMimeTypes(intent), DocumentsPicker.initialName(intent),
+ 			                  DocumentsPicker.initialFolder(intent), DocumentsPicker.allowMultiple(intent), requestCode);
++		} else if (Intent.ACTION_SEND.equals(intent.getAction()) && intent.getParcelableExtra(Intent.EXTRA_STREAM) instanceof Uri) {
++			/* a file shared for a result (JW Library's backup): the save dialog, with the file's name */
++			saveShared(intent, (Uri)intent.getParcelableExtra(Intent.EXTRA_STREAM), requestCode);
++		} else if (Intent.ACTION_SEND.equals(intent.getAction()) || Intent.ACTION_SEND_MULTIPLE.equals(intent.getAction())) {
++			/* like Android's chooser, which reports no target: RESULT_CANCELED */
++			getBaseContext().startActivity(intent);
++			deliverActivityResult(requestCode, 0 /*RESULT_CANCELED*/, new Intent());
+ 		} else if (android.app.role.RoleManager.ACTION_REQUEST_ROLE.equals(intent.getAction())
+ 		           || android.provider.Telephony.Sms.Intents.ACTION_CHANGE_DEFAULT.equals(intent.getAction())) {
+ 			/* PermissionController's RequestRoleActivity (and SmsDefaultDialog of the old ACTION_CHANGE_DEFAULT): RESULT_OK
+--- a/src/api-impl/android/webkit/WebView.java
++++ b/src/api-impl/android/webkit/WebView.java
+@@ -807,12 +807,30 @@
+ 		return url != null ? url.replace("android-asset:///assets/", "file:///android_asset/") : null;
+ 	}
+ 
++	/* The web process asks before each subresource request and its page stands still until the answer is there: no
++	 * time to let the app load something from the network, one picture after the other. Hosts under .localhost are
++	 * always the app's own (the custom protocols of wry/Tauri), so they get a placeholder at once. WebKit then
++	 * fetches the atl-intercept: URL, for which jwlinux.so passes over the placeholder, and the native side asks
++	 * again, on a thread for each request: then the app answers. That also keeps apart requests made at the same
++	 * time with the same URL, which Tauri uses for all its large results. */
++	private static final byte[] ANSWER_LATER = "500\nplaceholder\n\n\n".getBytes(java.nio.charset.StandardCharsets.US_ASCII);
++	private static final ThreadLocal<Boolean> socketThread = new ThreadLocal<>(); // set by the frame's first question
++
++	private static boolean isOwnHost(String url) {
++		int start = url.indexOf("://") + 3, end = start;
++		while (end < url.length() && "/?#:".indexOf(url.charAt(end)) < 0)
++			end++;
++		return url.substring(start, end).endsWith(".localhost");
++	}
++
+ 	/* to be used by native code, on a thread of its own (as on Android): asked by the web process before each
+ 	 * subresource request, see intercept_connection_cb(), and before the app's own loads of a main frame document,
+ 	 * see load_request(). Returns the app's response for the native side (status code, reason phrase, content type
+ 	 * and header lines, an empty line, the data), or null to load from the network */
+ 	@Export
+ 	byte[] internalShouldInterceptRequest(String url, String method, String headers, boolean forMainFrame) throws java.io.IOException {
++		if (socketThread.get() != null && isOwnHost(url))
++			return ANSWER_LATER;
+ 		WebViewClient client = webViewClient;
+ 		if (client == null)
+ 			return null;
+@@ -841,6 +859,9 @@
+ 		if (response.getResponseHeaders() != null)
+ 			for (Map.Entry<String, String> header : response.getResponseHeaders().entrySet())
+ 				head.append(header.getKey()).append(": ").append(header.getValue()).append('\n');
++		/* like Chromium: the page sees the type as a header too (Tauri's fetch() reads how to decode the answer) */
++		if (!type.isEmpty())
++			head.append("Content-Type: ").append(type).append('\n');
+ 		head.append('\n');
+ 		java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+ 		out.write(head.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+@@ -1584,6 +1605,7 @@
+ 	 * add/removeEventListener("message")), then the matching document-start scripts */
+ 	@Export
+ 	String[] internalFrameScripts(String origin, boolean mainFrame) {
++		socketThread.set(true);
+ 		List<String> scripts = new ArrayList<>();
+ 		StringBuilder names = new StringBuilder();
+ 		for (WebMessageListenerEntry entry : webMessageListeners) {
+--- a/src/api-impl/org/chromium/support_lib_glue/SupportLibReflectionUtil.java
++++ b/src/api-impl/org/chromium/support_lib_glue/SupportLibReflectionUtil.java
+@@ -134,8 +134,9 @@
+ 			return data;
+ 		}
+ 
++		/* never null, like Chromium: androidx reads its length */
+ 		public InvocationHandler[] getPorts() {
+-			return null;
++			return new InvocationHandler[0];
+ 		}
+ 
+ 		public String[] getSupportedFeatures() {

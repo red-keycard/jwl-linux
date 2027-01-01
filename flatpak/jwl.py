@@ -1,7 +1,7 @@
 #!/usr/bin/python3
 """Avvia JW Library: la scarica da jw.org la prima volta, la tiene aggiornata e applica le correzioni.
 
-Usa il motore di APK Starter (GPL-3.0, Jimbambuli) incluso nel pacchetto nella versione fissata, senza modificarne i file."""
+Usa il motore di APK Starter (GPL-3.0, Jimbambuli) incluso nel pacchetto in una versione fissata, con le correzioni di src/motore."""
 import fcntl
 import hashlib
 import json
@@ -30,6 +30,7 @@ MASSIMO = 1 << 30
 OGNI = 24 * 3600            # un controllo degli aggiornamenti al giorno
 AVVIO = 120                 # secondi: una versione nuova che si blocca prima, due volte di fila, viene tolta
 CONSERVA = 14 * 24 * 3600   # per quanto resta da parte la versione precedente
+NOTE = ("Userdata", "files/data/partitions")      # dove le tiene JW Library 15, e dalla 26
 NON_COPIARE = {"lib", "cache", "app_webview", "app_tile", "app_temp"}      # si ricreano
 COLLEGA = {"app_publications", "Android"}   # pubblicazioni e video: collegamenti agli stessi file, senza altro spazio
 CONDIZIONI = "https://www.jw.org/{}/{}/"
@@ -241,9 +242,11 @@ def ripristina(paths, stato):
     if not s.get("ripristino"):
         shutil.rmtree(stato.scartate, ignore_errors=True)
         stato.scrivi(ripristino=True)
-    note = dati(paths) / "Userdata"
-    if note.is_dir() and not stato.scartate.exists():   # le note scritte dopo l'aggiornamento non vanno perse
-        os.replace(note, stato.scartate)
+    stato.scartate.mkdir(exist_ok=True)
+    for note in NOTE:                                   # le note scritte dopo l'aggiornamento non vanno perse
+        da, a = dati(paths) / note, stato.scartate / note.replace("/", "-")
+        if da.is_dir() and not a.exists():
+            os.replace(da, a)
     for d in (stato.precedente / "dati").iterdir():
         shutil.rmtree(dati(paths) / d.name, ignore_errors=True)
         _copia(d, dati(paths) / d.name)
