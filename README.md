@@ -84,8 +84,8 @@ Nell'app: **Studio → icona in alto a destra → Ripristina backup** (con JW Li
   Provala sempre prima di usarla in pubblico.
 - Le pagine di testo e le cartine a pagina intera non vengono proiettate; lo zoom non si vede sul secondo schermo.
 - Con JW Library 26 i sottotitoli non compaiono sul secondo schermo.
-- La trasmissione via Wi-Fi è provata con una TV compatibile Chromecast e con la pagina web; **DLNA solo con un
-  dispositivo simulato**. I sottotitoli non vengono trasmessi e la TV può essere indietro di qualche secondo rispetto all'app.
+- La trasmissione via Wi-Fi è provata con dispositivi simulati e con la pagina web; **la prova con TV vere è ancora in
+  corso**. I sottotitoli non vengono trasmessi e la TV può essere indietro di qualche secondo rispetto all'app.
 - Durante la trasmissione il PC deve restare acceso. Un contenuto non scaricato viene letto da internet sia dall'app sia
   dalla TV: con una connessione a consumo conviene scaricarlo prima.
 - Con la pagina web, chiunque sia nella stessa rete e ne conosca l'indirizzo può vedere il contenuto in onda. Smette di
