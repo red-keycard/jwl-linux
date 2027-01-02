@@ -10,6 +10,14 @@ schermo e trasmissione via Wi-Fi. Progetto **non ufficiale**.
 > Non è affiliato a jw.org né approvato dai suoi editori. **JW Library non è inclusa**: la scarica il tuo computer dal
 > sito ufficiale, alle sue [condizioni d'uso](https://www.jw.org/it/condizioni-uso/).
 
+![Il menu "Trasmetti via Wi-Fi" di jwl-linux, con una TV della rete e la pagina web](flatpak/sito/trasmetti.png)
+
+*Il menu per trasmettere via Wi-Fi. Nelle immagini di questa pagina c'è un video di esempio.*
+
+![Lo stesso video sullo schermo del PC, con i comandi, e a tutto schermo sul secondo schermo](flatpak/sito/secondo-schermo.png)
+
+*La proiezione su un secondo schermo collegato al PC.*
+
 ## Installazione
 
 Servono Flatpak e un PC x86_64. Provata su KDE Plasma e su GNOME.
@@ -52,7 +60,7 @@ Non installare la nuova sopra la vecchia: funzionerebbe, ma senza il controllo d
 - **Secondo schermo (sperimentale)**: con un monitor o un proiettore in modalità *estesa*, video e immagini aperti
   nell'app vanno a tutto schermo sul secondo schermo. I comandi restano sul primo e un pulsante in alto interrompe o
   riprende la proiezione. Vale per JW Library 26 e per la 15.
-- **Trasmissione via Wi-Fi (sperimentale, solo JW Library 26)**: apri un video, un audio o un'immagine e premi
+- **Trasmissione via Wi-Fi (solo JW Library 26)**: apri un video, un audio o un'immagine e premi
   **Trasmetti**. Puoi scegliere:
   - **Chromecast e Google TV**, o una **smart TV DLNA**: compaiono da soli se sono nella stessa rete;
   - **Pagina web**: l'app mostra un indirizzo da aprire nel browser di qualsiasi TV, tablet o PC.
@@ -84,8 +92,8 @@ Nell'app: **Studio → icona in alto a destra → Ripristina backup** (con JW Li
   Provala sempre prima di usarla in pubblico.
 - Le pagine di testo e le cartine a pagina intera non vengono proiettate; lo zoom non si vede sul secondo schermo.
 - Con JW Library 26 i sottotitoli non compaiono sul secondo schermo.
-- La trasmissione via Wi-Fi è provata con dispositivi simulati e con la pagina web; **la prova con TV vere è ancora in
-  corso**. I sottotitoli non vengono trasmessi e la TV può essere indietro di qualche secondo rispetto all'app.
+- La trasmissione via Wi-Fi è provata con una TV vera e con la pagina web; DLNA solo con un dispositivo simulato.
+  I sottotitoli non vengono trasmessi e la TV può essere indietro di qualche secondo rispetto all'app.
 - Durante la trasmissione il PC deve restare acceso. Un contenuto non scaricato viene letto da internet sia dall'app sia
   dalla TV: con una connessione a consumo conviene scaricarlo prima.
 - Con la pagina web, chiunque sia nella stessa rete e ne conosca l'indirizzo può vedere il contenuto in onda. Smette di
