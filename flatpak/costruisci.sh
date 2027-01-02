@@ -5,7 +5,7 @@
 set -euo pipefail
 
 ID=io.github.red_keycard.JwlLinux
-VERSIONE=0.1.6
+VERSIONE=0.1.7
 BASE=io.github.Jimbambuli.ApkStarter
 BASE_COMMIT=65846efeac8edc0f8bac1919dfdf527f11ce6efeb7dbca7ba48f5ef21f05c2ea   # APK Starter 0.9.7
 BASE_REF=https://jimbambuli.github.io/apk-starter/$BASE.flatpakref
@@ -60,6 +60,7 @@ rm -rf bin/apk-starter include lib/debug manifest.json share/app-info share/appl
 	share/icons share/locale share/runtime
 "$RADICE/src/motore/compila.sh" "$LAVORO/atl" "$B/files" "$LAVORO/classi"
 install -Dm755 "$QUI/jwl.py" bin/jwl-linux
+install -Dm644 "$QUI/trasmetti.py" share/jwl-linux/trasmetti.py
 install -Dm755 "$RADICE/jwlinux.so" lib/jwl-linux/jwlinux.so
 install -Dm644 "$RADICE/jwl-linux-fonts.conf" share/jwl-linux/fonts.conf
 install -Dm644 "$QUI/$ID.desktop" "share/applications/$ID.desktop"

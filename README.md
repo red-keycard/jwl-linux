@@ -4,8 +4,8 @@
 
 # jwl-linux: JW Library su Linux
 
-Un'app Flatpak che **scarica JW Library da jw.org e la esegue su Linux**, con correzioni e proiezione sul secondo
-schermo. Progetto **non ufficiale**.
+Un'app Flatpak che **scarica JW Library da jw.org e la esegue su Linux**, con correzioni, proiezione sul secondo
+schermo e trasmissione via Wi-Fi. Progetto **non ufficiale**.
 
 > Non è affiliato a jw.org né approvato dai suoi editori. **JW Library non è inclusa**: la scarica il tuo computer dal
 > sito ufficiale, alle sue [condizioni d'uso](https://www.jw.org/it/condizioni-uso/).
@@ -17,11 +17,11 @@ Servono Flatpak e un PC x86_64. Provata su KDE Plasma e su GNOME.
 Il modo più semplice è la **[pagina di installazione](https://red-keycard.github.io/jwl-linux/)** (italiano e inglese). In
 alternativa, a mano:
 
-1. Scarica `jwl-linux-0.1.6.flatpak` dalla pagina [Releases](https://github.com/red-keycard/jwl-linux/releases).
+1. Scarica `jwl-linux-0.1.7.flatpak` dalla pagina [Releases](https://github.com/red-keycard/jwl-linux/releases).
 2. Installalo, dalla cartella in cui l'hai scaricato:
 
    ```bash
-   flatpak install --user ./jwl-linux-0.1.6.flatpak
+   flatpak install --user ./jwl-linux-0.1.7.flatpak
    ```
 
    Se manca, Flatpak scarica anche l'ambiente GNOME 51 da Flathub.
@@ -52,6 +52,12 @@ Non installare la nuova sopra la vecchia: funzionerebbe, ma senza il controllo d
 - **Secondo schermo (sperimentale)**: con un monitor o un proiettore in modalità *estesa*, video e immagini aperti
   nell'app vanno a tutto schermo sul secondo schermo. I comandi restano sul primo e un pulsante in alto interrompe o
   riprende la proiezione. Vale per JW Library 26 e per la 15.
+- **Trasmissione via Wi-Fi (sperimentale, solo JW Library 26)**: apri un video, un audio o un'immagine e premi
+  **Trasmetti**. Puoi scegliere:
+  - **Chromecast e Google TV**, o una **smart TV DLNA**: compaiono da soli se sono nella stessa rete;
+  - **Pagina web**: l'app mostra un indirizzo da aprire nel browser di qualsiasi TV, tablet o PC.
+
+  Pausa e posizione si comandano dall'app. L'audio si sente solo sull'altro dispositivo.
 - **Correzioni** rispetto ad APK Starter 0.9.7:
   - chiusura improvvisa quando si lascia un testo prima che sia caricato;
   - immagini nere nel visualizzatore;
@@ -59,7 +65,7 @@ Non installare la nuova sopra la vecchia: funzionerebbe, ma senza il controllo d
   - chiusura all'avvio dei video con schede NVIDIA (la decodifica passa al processore);
   - richiesta "Ripristina backup" invisibile dopo un cambio di tema;
   - JW Library 26 (riscritta da zero): chiusura all'avvio, finestra bianca, testi mancanti, pagine bloccate durante il
-    caricamento delle immagini, backup segnato come salvato ma mai scritto.
+    caricamento delle immagini, backup segnato come salvato ma mai scritto, video e audio scaricati che non si aprivano.
 
 ## Portare le tue note
 
@@ -78,6 +84,13 @@ Nell'app: **Studio → icona in alto a destra → Ripristina backup** (con JW Li
   Provala sempre prima di usarla in pubblico.
 - Le pagine di testo e le cartine a pagina intera non vengono proiettate; lo zoom non si vede sul secondo schermo.
 - Con JW Library 26 i sottotitoli non compaiono sul secondo schermo.
+- La trasmissione via Wi-Fi è provata con una TV compatibile Chromecast e con la pagina web; **DLNA solo con un
+  dispositivo simulato**. I sottotitoli non vengono trasmessi e la TV può essere indietro di qualche secondo rispetto all'app.
+- Durante la trasmissione il PC deve restare acceso. Un contenuto non scaricato viene letto da internet sia dall'app sia
+  dalla TV: con una connessione a consumo conviene scaricarlo prima.
+- Con la pagina web, chiunque sia nella stessa rete e ne conosca l'indirizzo può vedere il contenuto in onda. Smette di
+  rispondere quando interrompi la trasmissione.
+- Se un firewall blocca le connessioni in entrata, per la pagina web e per i contenuti scaricati va aperta la porta 8765.
 - Se riduci a icona l'app, il video va in pausa, come su Android.
 - Con lo schermo in modalità *duplicata* la proiezione resta spenta. Le playlist non sono state verificate.
 - Dopo un cambio di tema e un ripristino l'elenco delle note può apparire vuoto: cambia sezione e torna in Ricerche
@@ -111,7 +124,9 @@ Il resto è in questo repository:
 
 - `flatpak/jwl.py`: scarica, verifica, aggiorna e avvia JW Library;
 - `src/proietta.js`: proiezione di JW Library 26, eseguito nella pagina dell'app;
-- `src/jwlinux.c`: correzioni e proiezione, in un modulo caricato con `LD_PRELOAD`;
+- `src/scaricati.js`: fa aprire al lettore i video e gli audio scaricati;
+- `flatpak/trasmetti.py`: trasmissione via Wi-Fi (Cast, DLNA e pagina web) e server locale per i file scaricati;
+- `src/jwlinux.c`: correzioni, proiezione e menu, in un modulo caricato con `LD_PRELOAD`;
 - `src/motore`: correzioni alle classi di Android Translation Layer (`atl.patch`) e lo script che le compila;
 - `flatpak/costruisci.sh`: costruisce il pacchetto dal motore di APK Starter 0.9.7, che scarica se manca (serve un JDK);
 - `flatpak/prepara-sito.sh`: prepara l'archivio firmato degli aggiornamenti.

@@ -8,7 +8,9 @@
  *   4. gtk_application_window_new():     avvia il controllo del secondo schermo; video e immagini di JW Library 26 li
  *                                        disegna proietta.js, eseguito nella pagina dell'app
  *   5. activity_pages_add_dialog():      dopo un cambio di tema i riquadri (es. "Ripristina backup") tornano visibili
- *   6. webkit_web_context_register_uri_scheme(): le richieste interne dell'app (JW Library 26) si servono in parallelo
+ *   6. webkit_web_context_register_uri_scheme(): le richieste interne dell'app (JW Library 26) si servono in parallelo,
+ *                                        e i file scaricati (video, audio, immagini) si leggono da qui
+ *   7. trasmissione via Wi-Fi:           pulsante e menu; la parte di rete e' in flatpak/trasmetti.py
  * Se una versione futura non ha piu' questi simboli, la funzione relativa resta semplicemente inattiva.
  *
  * GTK e' gia' nel processo: i simboli si cercano a runtime, quindi per compilare basta gcc (vedi Makefile).
@@ -18,6 +20,10 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/socket.h>
+#include <sys/stat.h>
+#include <sys/time.h>
+#include <sys/un.h>
 #include <unistd.h>
 
 typedef void Obj;
@@ -62,6 +68,12 @@ typedef struct { float x, y, w, h; } Rett;
 	F(void, gtk_picture_set_content_fit, Obj *, int) \
 	F(Obj *, gtk_button_new_with_label, const char *) \
 	F(void, gtk_button_set_label, Obj *, const char *) \
+	F(Obj *, gtk_box_new, int, int) \
+	F(void, gtk_box_append, Obj *, Obj *) \
+	F(void, gtk_box_remove, Obj *, Obj *) \
+	F(Obj *, gtk_label_new, const char *) \
+	F(void, gtk_label_set_wrap, Obj *, int) \
+	F(void, gtk_label_set_max_width_chars, Obj *, int) \
 	F(void, gtk_overlay_add_overlay, Obj *, Obj *) \
 	F(Obj *, gtk_event_controller_key_new, void) \
 	F(void, gtk_event_controller_set_propagation_phase, Obj *, int) \
@@ -104,6 +116,11 @@ typedef struct { float x, y, w, h; } Rett;
 	F(void *, webkit_navigation_action_get_request, void *) \
 	F(const char *, webkit_uri_request_get_uri, void *) \
 	F(char *, jsc_value_to_string, Obj *) \
+	F(void, webkit_web_view_set_is_muted, Obj *, int) \
+	F(Obj *, webkit_web_view_get_user_content_manager, Obj *) \
+	F(void *, webkit_user_script_new_for_world, const char *, int, int, const char *, void *, void *) \
+	F(void, webkit_user_script_unref, void *) \
+	F(void, webkit_user_content_manager_add_script, Obj *, void *) \
 	F(Obj *, g_object_new, unsigned long, const char *, ...)
 
 #define DICHIARA(r, n, ...) static r (*p_##n)(__VA_ARGS__);
@@ -234,7 +251,8 @@ void webkit_web_view_load_bytes(Obj *vista, void *byte, const char *mime, const 
 
 #define ATTESA_CHIUSURA 4 /* controlli senza contenuto prima di chiudere: tra un elemento e l'altro non lampeggia */
 
-static Obj *app, *principale, *proiezione, *quadro, *pulsante, *schermo;
+static Obj *app, *principale, *proiezione, *quadro, *schermo;
+static Obj *barra, *pulsante, *trasmetti, *menu;       /* i due pulsanti in alto e il menu della trasmissione */
 static Obj *pagina;              /* pagina che disegna la proiezione di JW Library 26, dentro "proiezione" */
 static Obj *sorgente;            /* SurfaceViewWidget o WebKitWebView proiettato: solo confrontato, mai usato */
 static char *immagine;           /* percorso dell'immagine proiettata */
@@ -394,22 +412,167 @@ static void mostra(Obj *w)
 	sorgente = w;
 }
 
+/* ---- 7. trasmissione via Wi-Fi ----
+ * flatpak/trasmetti.py cerca i dispositivi e li comanda; da qui passano i clic e cio' che e' aperto nell'app. Una riga
+ * per messaggio, vedi trasmetti.py. Senza la variabile JWL_TRASMETTI (installa.sh) il pulsante non compare. */
+static int presa = -1;
+static char *locale;                    /* indirizzo del server locale per i file scaricati */
+static int sempre, muto, sessione;      /* pulsante visibile anche senza contenuti; audio del PC spento; trasmissione */
+static unsigned veglia;
+
+static void manda(const char *comando, const char *resto)
+{
+	if (presa < 0)
+		return;
+	char *riga = p_g_strdup_printf("%s %s\n", comando, resto);
+	for (size_t n = strlen(riga), i = 0; i < n;) {
+		ssize_t k = send(presa, riga + i, n - i, MSG_NOSIGNAL);
+		if (k <= 0) {
+			close(presa);
+			presa = -1;
+			break;
+		}
+		i += k;
+	}
+	p_g_free(riga);
+}
+
+static void premuto_trasmetti(Obj *b, void *x)
+{
+	manda("apri", "");
+}
+
+static void premuta_voce(Obj *b, void *x)
+{
+	manda("scelta", p_g_object_get_data(b, "jwl-voce"));
+}
+
+static Obj *crea_pulsante(const char *testo, const char *classe, void *azione)
+{
+	Obj *b = p_gtk_button_new_with_label(testo);
+	p_gtk_widget_add_css_class(b, classe);
+	p_gtk_widget_set_focusable(b, 0);
+	p_g_signal_connect_data(b, "clicked", azione, NULL, NULL, 0);
+	return b;
+}
+
+static int crea_barra(void)
+{
+	Obj *figlio = p_gtk_window_get_child(principale);
+	if (barra)
+		return 1;
+	if (!figlio || !e_tipo(figlio, "GtkOverlay"))
+		return 0;
+	barra = p_gtk_box_new(0 /* HORIZONTAL */, 8);
+	p_gtk_widget_set_halign(barra, 3 /* CENTER */);
+	p_gtk_widget_set_valign(barra, 1 /* START */);
+	p_gtk_widget_set_margin_top(barra, 12);
+	pulsante = crea_pulsante("", "jwl-pulsante", premuto);
+	trasmetti = crea_pulsante("", "jwl-pulsante", premuto_trasmetti);
+	p_gtk_box_append(barra, pulsante);
+	p_gtk_box_append(barra, trasmetti);
+	p_gtk_widget_set_visible(trasmetti, 0);
+	p_gtk_overlay_add_overlay(figlio, barra);
+	menu = p_gtk_box_new(1 /* VERTICAL */, 4);
+	p_gtk_widget_add_css_class(menu, "jwl-menu");
+	p_gtk_widget_set_halign(menu, 3);
+	p_gtk_widget_set_valign(menu, 1);
+	p_gtk_widget_set_margin_top(menu, 56);
+	p_gtk_widget_set_visible(menu, 0);
+	p_gtk_overlay_add_overlay(figlio, menu);
+	return 1;
+}
+
+/* "id<tab>testo<tab>id<tab>testo": senza id e' solo testo */
+static void riempi_menu(char *voci)
+{
+	if (!crea_barra())
+		return;
+	for (Obj *f; (f = p_gtk_widget_get_first_child(menu));)
+		p_gtk_box_remove(menu, f);
+	int n = 0;
+	while (voci) {
+		char *id = strsep(&voci, "\t"), *testo = strsep(&voci, "\t");
+		if (!testo)
+			break;
+		Obj *w;
+		if (*id) {
+			w = crea_pulsante(testo, "jwl-voce", premuta_voce);
+			p_g_object_set_data_full(w, "jwl-voce", p_g_strdup(id), (void *)p_g_free);
+		} else {
+			w = p_gtk_label_new(testo);
+			p_gtk_label_set_wrap(w, 1);
+			p_gtk_label_set_max_width_chars(w, 40);
+			p_gtk_widget_add_css_class(w, n ? "jwl-testo" : "jwl-titolo");
+		}
+		p_gtk_box_append(menu, w);
+		n++;
+	}
+	p_gtk_widget_set_visible(menu, n > 0);
+}
+
+static void ricevuta(char *riga)
+{
+	char *resto = riga[0] && riga[1] == '\t' ? riga + 2 : riga + strlen(riga);
+	if (riga[0] == 'M') {
+		riempi_menu(*resto ? resto : NULL);
+	} else if (riga[0] == 'B' && crea_barra()) {
+		sempre = resto[0] == '1';
+		if (resto[0] && resto[1])
+			p_gtk_button_set_label(trasmetti, resto + 2);
+	} else if (riga[0] == 'F') {
+		p_g_free(locale);
+		locale = p_g_strdup(resto);
+	} else if (riga[0] == 'S') {
+		muto = resto[0] == '1';
+	} else if (riga[0] == 'T') {
+		sessione = atoi(resto);
+		if (sessione && !veglia)        /* il PC manda i file: non deve sospendersi */
+			veglia = p_gtk_application_inhibit(app, principale, 4 | 8 /* SUSPEND | IDLE */, "Trasmissione");
+		else if (!sessione && veglia)
+			p_gtk_application_uninhibit(app, veglia), veglia = 0;
+	}
+}
+
+static void ascolta_trasmissione(void)
+{
+	static char riga[16384];
+	static size_t n;
+	static int provato;
+	const char *percorso = getenv("JWL_TRASMETTI");
+	if (presa < 0 && !provato && percorso) {
+		struct sockaddr_un a = { .sun_family = AF_UNIX };
+		struct timeval attesa = { 2, 0 };
+		provato = 1;
+		if (strlen(percorso) >= sizeof a.sun_path || !prepara_web())
+			return;
+		strcpy(a.sun_path, percorso);
+		presa = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+		setsockopt(presa, SOL_SOCKET, SO_SNDTIMEO, &attesa, sizeof attesa);
+		if (presa >= 0 && connect(presa, (struct sockaddr *)&a, sizeof a)) {
+			close(presa);
+			presa = -1;
+		}
+	}
+	ssize_t k;
+	while (presa >= 0 && (k = recv(presa, riga + n, sizeof riga - 1 - n, MSG_DONTWAIT)) > 0) {
+		n += k;
+		riga[n] = 0;
+		for (char *fine; (fine = strchr(riga, '\n'));) {
+			*fine++ = 0;
+			ricevuta(riga);
+			memmove(riga, fine, (n -= fine - riga) + 1);
+		}
+		if (n >= sizeof riga - 1)
+			n = 0;
+	}
+}
+
 static void aggiorna_pulsante(int visibile)
 {
 	static int era_visibile = -1, era_fermata = -1;
-	if (!pulsante) {
-		Obj *figlio = p_gtk_window_get_child(principale);
-		if (!visibile || !figlio || !e_tipo(figlio, "GtkOverlay"))
-			return;
-		pulsante = p_gtk_button_new_with_label("");
-		p_gtk_widget_add_css_class(pulsante, "jwl-pulsante");
-		p_gtk_widget_set_halign(pulsante, 3 /* CENTER */);
-		p_gtk_widget_set_valign(pulsante, 1 /* START */);
-		p_gtk_widget_set_margin_top(pulsante, 12);
-		p_gtk_widget_set_focusable(pulsante, 0);
-		p_g_signal_connect_data(pulsante, "clicked", premuto, NULL, NULL, 0);
-		p_gtk_overlay_add_overlay(figlio, pulsante);
-	}
+	if (!barra && (!visibile || !crea_barra()))
+		return;
 	if (visibile != era_visibile)
 		p_gtk_widget_set_visible(pulsante, era_visibile = visibile);
 	if (fermata != era_fermata)
@@ -423,7 +586,10 @@ static void aggiorna_pulsante(int visibile)
 static const char PROIETTA[] = {
 #include "proietta.inc"
 	, 0 };
-static char web_trovato;         /* risposta di proietta.js: 0, 'v' o 'i' */
+static const char SCARICATI[] = {
+#include "scaricati.inc"
+	, 0 };
+static char web_trovato;         /* risposta di proietta.js: 0, 'v', 'i' o 'a' (audio: solo da trasmettere) */
 
 static Obj *crea_pagina(Obj *vista, void *azione, void *x)
 {
@@ -449,7 +615,10 @@ static void risposta(Obj *vista, void *esito, void *x)
 	web_trovato = 0;
 	if (valore) {
 		char *testo = p_jsc_value_to_string(valore);
-		web_trovato = testo ? testo[0] : 0;
+		char *dati = testo ? strchr(testo, '\n') : NULL;
+		web_trovato = testo && testo[0] != '\n' ? testo[0] : 0;
+		if (sessione)
+			manda("stato", dati ? dati + 1 : "{}");
 		p_g_free(testo);
 		p_g_object_unref(valore);
 	} else if (errore) {
@@ -457,7 +626,9 @@ static void risposta(Obj *vista, void *esito, void *x)
 			fprintf(stderr, "jwlinux: proiezione: %s\n", *(char **)((char *)errore + 8)); /* GError.message */
 		p_g_clear_error(&errore);
 	}
-	if (web_trovato)
+	if (principale)         /* durante una trasmissione si sente solo l'altro dispositivo */
+		p_webkit_web_view_set_is_muted(vista, muto && web_trovato != 'i');
+	if (web_trovato && web_trovato != 'a')
 		vuoti = 0;
 	else if (pagina && ++vuoti >= ATTESA_CHIUSURA)
 		chiudi_proiezione();
@@ -484,7 +655,7 @@ static void proietta_pagina(Obj *dove)
 	static unsigned giro;
 	if (giro++ % 2 || !prepara_web())
 		return;
-	Obj *vista = dove || pagina ? cerca_pagina(principale) : NULL;
+	Obj *vista = dove || pagina || presa >= 0 ? cerca_pagina(principale) : NULL;
 	if (!vista) {
 		web_trovato = 0;
 		if (pagina)
@@ -494,12 +665,21 @@ static void proietta_pagina(Obj *dove)
 	if (!p_g_object_get_data(vista, "jwl-crea")) {
 		p_g_object_set_data_full(vista, "jwl-crea", vista, NULL);
 		p_g_signal_connect_data(vista, "create", crea_pagina, NULL, NULL, 0);
+		/* l'ambiente "jwl", e cio' che proietta.js vi ricorda, resta vivo solo se uno script registrato lo usa */
+		void *script = p_webkit_user_script_new_for_world(";", 1 /* TOP_FRAME */, 0 /* START */, "jwl", NULL, NULL);
+		p_webkit_user_content_manager_add_script(p_webkit_web_view_get_user_content_manager(vista), script);
+		p_webkit_user_script_unref(script);
 	}
 	if (pagina && dove != schermo)   /* schermo staccato o cambiato: si riapre al prossimo giro */
 		chiudi_proiezione();
-	char *codice = p_g_strdup_printf("%s(%d)", PROIETTA, dove && !fermata);
+	char *codice = p_g_strdup_printf("%s(%d,%d)", PROIETTA, dove && !fermata, sessione);
 	p_webkit_web_view_evaluate_javascript(vista, codice, -1, "jwl", NULL, NULL, risposta, NULL);
 	p_g_free(codice);
+	if (locale) {                    /* se la pagina si e' ricaricata serve di nuovo: lo decide lo script */
+		codice = p_g_strdup_printf("%s(\"%s\")", SCARICATI, locale);
+		p_webkit_web_view_evaluate_javascript(vista, codice, -1, NULL, NULL, NULL, NULL, NULL);
+		p_g_free(codice);
+	}
 }
 
 /* ---- avviso sull'aggiornamento di JW Library ----
@@ -551,7 +731,7 @@ static void aggiorna_avviso(void)
 /* l'app si chiude: GTK distrugge la finestra e i suoi widget, che da qui in poi non vanno piu' usati */
 static void principale_distrutta(Obj *w, void *x)
 {
-	principale = pulsante = avviso = NULL;
+	principale = barra = pulsante = trasmetti = menu = avviso = NULL;
 	chiudi_proiezione();
 }
 
@@ -560,6 +740,7 @@ static int controlla(void *x)
 	if (!principale)
 		return 0;
 	aggiorna_avviso();
+	ascolta_trasmissione();
 	Obj *dove = altro_schermo(), *trovato = NULL;
 	/* la finestra nuova prende il fuoco quando compare: la tastiera deve restare ai comandi dell'app */
 	if (proiezione && ridai_fuoco && ridai_fuoco--) {
@@ -574,9 +755,12 @@ static int controlla(void *x)
 		proietta_pagina(dove);
 	else
 		web_trovato = 0;
-	aggiorna_pulsante(trovato || (dove && web_trovato));
-	if (pulsante) /* il visualizzatore delle immagini ha i suoi comandi al centro */
-		p_gtk_widget_set_halign(pulsante, web_trovato == 'i' ? 1 /* START */ : 3 /* CENTER */);
+	aggiorna_pulsante(trovato || (dove && web_trovato && web_trovato != 'a'));
+	if (barra) { /* il visualizzatore delle immagini ha i suoi comandi al centro */
+		p_gtk_widget_set_visible(trasmetti, presa >= 0 && (web_trovato || sempre || p_gtk_widget_get_mapped(menu)));
+		p_gtk_widget_set_halign(barra, web_trovato == 'i' ? 1 /* START */ : 3 /* CENTER */);
+		p_gtk_widget_set_halign(menu, web_trovato == 'i' ? 1 : 3);
+	}
 	if (pagina && !trovato) {
 		/* la segue proietta_pagina() */
 	} else if (!dove) {
@@ -695,7 +879,13 @@ Obj *gtk_application_window_new(Obj *applicazione)
 		    "window.jwl-proiezione{background:#000}"
 		    "button.jwl-pulsante{background:#4a6da7;color:#fff;border:none;border-radius:18px;padding:6px 18px;"
 		    "font-size:15px;box-shadow:0 1px 4px rgba(0,0,0,.5)}"
-		    "button.jwl-pulsante label{color:#fff}");
+		    "button.jwl-pulsante label{color:#fff}"
+		    ".jwl-menu{background:#fff;border-radius:14px;padding:14px;box-shadow:0 3px 16px rgba(0,0,0,.45)}"
+		    ".jwl-menu label{color:#222;font-size:15px}"
+		    ".jwl-menu .jwl-titolo{font-weight:bold;font-size:17px;padding-bottom:6px}"
+		    ".jwl-menu .jwl-testo{padding:3px 8px}"
+		    "button.jwl-voce{background:#eef1f7;border:none;border-radius:10px;padding:9px 16px;box-shadow:none}"
+		    "button.jwl-voce:hover{background:#d9e0ee}");
 		p_gtk_style_context_add_provider_for_display(p_gtk_widget_get_display(finestra), css, 800);
 		p_g_object_unref(css);
 		p_g_signal_connect_data(finestra, "destroy", principale_distrutta, NULL, NULL, 0);
@@ -733,9 +923,121 @@ const char *webkit_uri_scheme_request_get_uri(Obj *richiesta)
 	return vera(richiesta);
 }
 
+/* I file scaricati: JW Library li rifiuta (403) quando nel percorso c'e' una cartella nascosta, e qui c'e' sempre
+ * (~/.var). Si servono direttamente, solo dalla sua cartella dei contenuti, anche a pezzi per potersi spostare. */
+#define FUNZIONI_FILE(F) \
+	F(char *, g_uri_unescape_string, const char *, const char *) \
+	F(Obj *, g_file_new_for_path, const char *) \
+	F(Obj *, g_file_read, Obj *, void *, void **) \
+	F(int, g_seekable_seek, Obj *, long, int, void *, void **) \
+	F(Obj *, g_memory_input_stream_new_from_data, const void *, ssize_t, void *) \
+	F(ssize_t, g_input_stream_read, Obj *, void *, size_t, void *, void **) \
+	F(void *, soup_message_headers_new, int) \
+	F(void, soup_message_headers_append, void *, const char *, const char *) \
+	F(const char *, soup_message_headers_get_one, void *, const char *) \
+	F(void *, webkit_uri_scheme_request_get_http_headers, Obj *) \
+	F(Obj *, webkit_uri_scheme_response_new, Obj *, long) \
+	F(void, webkit_uri_scheme_response_set_status, Obj *, unsigned, const char *) \
+	F(void, webkit_uri_scheme_response_set_content_type, Obj *, const char *) \
+	F(void, webkit_uri_scheme_response_set_http_headers, Obj *, void *) \
+	F(void, webkit_uri_scheme_request_finish_with_response, Obj *, Obj *)
+FUNZIONI_FILE(DICHIARA)
+
+static const char *tipo_file(const char *percorso)
+{
+	static const char *const tipi[][2] = { { ".mp4", "video/mp4" }, { ".m4v", "video/mp4" }, { ".mp3", "audio/mpeg" },
+		{ ".m4a", "audio/mp4" }, { ".aac", "audio/aac" }, { ".jpg", "image/jpeg" }, { ".jpeg", "image/jpeg" },
+		{ ".png", "image/png" }, { ".gif", "image/gif" }, { ".webp", "image/webp" }, { ".vtt", "text/vtt" } };
+	const char *est = strrchr(percorso, '.');
+	for (size_t i = 0; est && i < sizeof tipi / sizeof *tipi; i++)
+		if (!strcasecmp(est, tipi[i][0]))
+			return tipi[i][1];
+	return NULL;
+}
+
+static int servi_file(Obj *richiesta, const char *uri)
+{
+	static const char inizio[] = "atl-intercept://http.asset.localhost/";
+	static int stato;
+	if (!uri || strncmp(uri, inizio, sizeof inizio - 1) || !prepara_base())
+		return 0;
+	if (!stato) {
+		const char *manca = NULL;
+		FUNZIONI_FILE(CERCA)
+		stato = manca ? -1 : 1;
+	}
+	if (stato < 0)
+		return 0;
+	char *codice = p_g_strdup(uri + sizeof inizio - 1);
+	codice[strcspn(codice, "?#")] = 0;
+	char *chiesto = p_g_uri_unescape_string(codice, NULL);
+	char *vero = chiesto ? realpath(chiesto, NULL) : NULL, *radice = realpath(p_g_get_user_data_dir(), NULL);
+	p_g_free(codice);
+	p_g_free(chiesto);
+	size_t lr = radice ? strlen(radice) : 0;
+	const char *tipo = vero ? tipo_file(vero) : NULL;
+	struct stat st;
+	Obj *flusso = NULL;
+	if (tipo && lr && !strncmp(vero, radice, lr) && vero[lr] == '/' && strstr(vero + lr, "/files/data/partitions/") &&
+	    !stat(vero, &st) && S_ISREG(st.st_mode)) {
+		Obj *file = p_g_file_new_for_path(vero);
+		flusso = p_g_file_read(file, NULL, NULL);
+		p_g_object_unref(file);
+	}
+	free(vero);
+	free(radice);
+	if (!flusso)
+		return 0;       /* risponde l'app */
+	long totale = st.st_size, da = 0, a = totale - 1, lungo;
+	char extra;
+	void *chieste = p_webkit_uri_scheme_request_get_http_headers(richiesta);
+	const char *intervallo = chieste ? p_soup_message_headers_get_one(chieste, "Range") : NULL;
+	int campi = intervallo ? sscanf(intervallo, "bytes=%ld-%ld%c", &da, &a, &extra) : 0;
+	int parte = (campi == 1 || campi == 2) && da >= 0 && da < totale && a >= da;
+	if (!parte)
+		da = 0, a = totale - 1;
+	if (a >= totale)
+		a = totale - 1;
+	lungo = a - da + 1;
+	if (da)
+		p_g_seekable_seek(flusso, da, 1 /* G_SEEK_SET */, NULL, NULL);
+	if (a < totale - 1) {   /* un pezzo con una fine: si legge in memoria, al piu' 4 MB per volta */
+		if (lungo > 4 << 20)
+			lungo = 4 << 20;
+		char *pezzo = malloc(lungo);
+		ssize_t letti = 0, k;
+		while (pezzo && letti < lungo && (k = p_g_input_stream_read(flusso, pezzo + letti, lungo - letti, NULL, NULL)) > 0)
+			letti += k;
+		p_g_object_unref(flusso);
+		flusso = p_g_memory_input_stream_new_from_data(pezzo, lungo = letti, free);
+		a = da + lungo - 1;
+	}
+	char misura[96];
+	void *testate = p_soup_message_headers_new(1 /* SOUP_MESSAGE_HEADERS_RESPONSE */);
+	p_soup_message_headers_append(testate, "Accept-Ranges", "bytes");
+	p_soup_message_headers_append(testate, "Access-Control-Allow-Origin", "http://tauri.localhost");
+	snprintf(misura, sizeof misura, "%ld", lungo);
+	p_soup_message_headers_append(testate, "Content-Length", misura);
+	if (parte) {
+		snprintf(misura, sizeof misura, "bytes %ld-%ld/%ld", da, a, totale);
+		p_soup_message_headers_append(testate, "Content-Range", misura);
+	}
+	Obj *r = p_webkit_uri_scheme_response_new(flusso, lungo);
+	p_webkit_uri_scheme_response_set_status(r, parte ? 206 : 200, NULL);
+	p_webkit_uri_scheme_response_set_content_type(r, tipo);
+	p_webkit_uri_scheme_response_set_http_headers(r, testate);
+	p_webkit_uri_scheme_request_finish_with_response(richiesta, r);
+	p_g_object_unref(r);
+	p_g_object_unref(flusso);
+	return 1;
+}
+
 static void intercetta(Obj *richiesta, void *dati)
 {
-	salta_conservata = host_interno(webkit_uri_scheme_request_get_uri(richiesta));
+	const char *uri = webkit_uri_scheme_request_get_uri(richiesta);
+	if (servi_file(richiesta, uri))
+		return;
+	salta_conservata = host_interno(uri);
 	intercetta_motore(richiesta, dati);
 	salta_conservata = 0;
 }

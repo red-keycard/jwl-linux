@@ -20,6 +20,9 @@ from apk_starter import apksig, cli, dexopt, i18n  # noqa: E402
 from apk_starter.apkinfo import read_apk_info  # noqa: E402
 from apk_starter.paths import Paths  # noqa: E402
 
+sys.path.insert(0, "/app/share/jwl-linux")
+import trasmetti  # noqa: E402
+
 ID = "io.github.red_keycard.JwlLinux"
 PACCHETTO = "org.jw.jwlibrary.mobile"
 # certificato con cui jw.org firma JW Library: un file firmato da altri viene rifiutato
@@ -512,7 +515,7 @@ def installa_pronto(paths, stato):
     finestra(lavoro, titolo="JW Library")
 
 
-def adatta_motore(blocco, stato):
+def adatta_motore(blocco, stato, regia):
     """APK Starter incluso qui serve una sola app: niente voci di menu sue, finestra con il nostro identificativo,
     correzioni attive solo per JW Library."""
     comando, ambiente, esegui = cli.build_command, cli.build_env, cli.run_atl
@@ -550,6 +553,8 @@ def adatta_motore(blocco, stato):
         env = ambiente(paths, pkg, base)
         env["LD_PRELOAD"] = "/app/lib/jwl-linux/jwlinux.so"
         env["JWL_AVVISO"] = str(stato.avviso)
+        if regia:
+            env["JWL_TRASMETTI"] = regia.percorso
         env["FONTCONFIG_FILE"] = "/app/share/jwl-linux/fonts.conf"
         if os.path.exists("/proc/driver/nvidia/version"):
             env["LIBVA_DRIVER_NAME"] = "nessuno"    # la decodifica con la scheda NVIDIA chiude l'app
@@ -580,7 +585,12 @@ def main(argv):
         except OSError:
             avviso(_("JW Library is already open."))
             return 0
-        adatta_motore(blocco, stato)
+        try:
+            regia = trasmetti.Regia(paths.data_home, ITALIANO)
+        except OSError as e:                        # senza trasmissione, ma l'app si apre
+            print(f"jwl-linux: trasmissione non disponibile: {e!r}", file=sys.stderr)
+            regia = None
+        adatta_motore(blocco, stato, regia)
         s = stato.leggi()
         if (stato.precedente / "app.apk").exists():
             if s.get("ripristino") or indietro:
@@ -598,13 +608,17 @@ def main(argv):
         stato.avviso.unlink(missing_ok=True)
         threading.Thread(target=cerca_aggiornamento, args=(paths, stato), daemon=True).start()
         comando = [*(["--uri", uri[0]] if uri else []), PACCHETTO]
-        rc = cli.main(comando, os.environ)
-        if FALLITA.is_set():
-            if not torna_indietro(paths, stato):
-                return 1
-            FALLITA.clear()
+        try:
             rc = cli.main(comando, os.environ)
-        return rc
+            if FALLITA.is_set():
+                if not torna_indietro(paths, stato):
+                    return 1
+                FALLITA.clear()
+                rc = cli.main(comando, os.environ)
+            return rc
+        finally:
+            if regia:
+                regia.chiudi()
 
 
 if __name__ == "__main__":
