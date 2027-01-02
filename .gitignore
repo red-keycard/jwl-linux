@@ -6,3 +6,4 @@
 *.jwlibrary
 *.log
 build/
+src/proietta.inc

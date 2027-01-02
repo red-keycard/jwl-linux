@@ -5,7 +5,8 @@
  *   1. g_malloc():                       evita il crash "free(): invalid pointer" (struct data_load.uri non impostato)
  *   2. webkit_web_view_load_bytes():     il visualizzatore dell'app mostra le immagini, che WebKit rifiutava
  *   3. surface_view_widget_set_texture(): i fotogrammi dei video, da copiare sul secondo schermo
- *   4. gtk_application_window_new():     avvia il controllo del secondo schermo
+ *   4. gtk_application_window_new():     avvia il controllo del secondo schermo; video e immagini di JW Library 26 li
+ *                                        disegna proietta.js, eseguito nella pagina dell'app
  *   5. activity_pages_add_dialog():      dopo un cambio di tema i riquadri (es. "Ripristina backup") tornano visibili
  *   6. webkit_web_context_register_uri_scheme(): le richieste interne dell'app (JW Library 26) si servono in parallelo
  * Se una versione futura non ha piu' questi simboli, la funzione relativa resta semplicemente inattiva.
@@ -17,6 +18,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 typedef void Obj;
 typedef struct { float x, y, w, h; } Rett;
@@ -62,6 +64,7 @@ typedef struct { float x, y, w, h; } Rett;
 	F(void, gtk_button_set_label, Obj *, const char *) \
 	F(void, gtk_overlay_add_overlay, Obj *, Obj *) \
 	F(Obj *, gtk_event_controller_key_new, void) \
+	F(void, gtk_event_controller_set_propagation_phase, Obj *, int) \
 	F(unsigned, gtk_application_inhibit, Obj *, Obj *, int, const char *) \
 	F(void, gtk_application_uninhibit, Obj *, unsigned) \
 	F(Obj *, gtk_css_provider_new, void) \
@@ -90,9 +93,23 @@ typedef struct { float x, y, w, h; } Rett;
 	F(void *, g_bytes_new, const void *, size_t) \
 	F(void, g_bytes_unref, void *)
 
+/* proiezione di JW Library 26: se mancano, resta quella della 15 */
+#define FUNZIONI_WEB(F) \
+	F(const char *, webkit_web_view_get_uri, Obj *) \
+	F(unsigned long, webkit_web_view_get_type, void) \
+	F(void, webkit_web_view_set_background_color, Obj *, const float *) \
+	F(void, webkit_web_view_evaluate_javascript, Obj *, const char *, long, const char *, const char *, void *, \
+	  void (*)(Obj *, void *, void *), void *) \
+	F(Obj *, webkit_web_view_evaluate_javascript_finish, Obj *, void *, void **) \
+	F(void *, webkit_navigation_action_get_request, void *) \
+	F(const char *, webkit_uri_request_get_uri, void *) \
+	F(char *, jsc_value_to_string, Obj *) \
+	F(Obj *, g_object_new, unsigned long, const char *, ...)
+
 #define DICHIARA(r, n, ...) static r (*p_##n)(__VA_ARGS__);
 FUNZIONI(DICHIARA)
 FUNZIONI_BASE(DICHIARA)
+FUNZIONI_WEB(DICHIARA)
 #define CERCA(r, n, ...) if (!(p_##n = dlsym(RTLD_DEFAULT, #n))) manca = #n;
 
 static int prepara_base(void)
@@ -113,6 +130,19 @@ static int prepara_gtk(void)
 	if (manca)
 		fprintf(stderr, "jwlinux: secondo schermo non disponibile, manca %s\n", manca);
 	return !manca && prepara_base();
+}
+
+static int prepara_web(void)
+{
+	static int stato;
+	if (!stato) {
+		const char *manca = NULL;
+		FUNZIONI_WEB(CERCA)
+		stato = manca ? -1 : 1;
+		if (manca)
+			fprintf(stderr, "jwlinux: proiezione per JW Library 26 non disponibile, manca %s\n", manca);
+	}
+	return stato > 0;
 }
 
 /* ---- 1. crash free(): invalid pointer ------------------------------------------------------------------ */
@@ -205,6 +235,7 @@ void webkit_web_view_load_bytes(Obj *vista, void *byte, const char *mime, const 
 #define ATTESA_CHIUSURA 4 /* controlli senza contenuto prima di chiudere: tra un elemento e l'altro non lampeggia */
 
 static Obj *app, *principale, *proiezione, *quadro, *pulsante, *schermo;
+static Obj *pagina;              /* pagina che disegna la proiezione di JW Library 26, dentro "proiezione" */
 static Obj *sorgente;            /* SurfaceViewWidget o WebKitWebView proiettato: solo confrontato, mai usato */
 static char *immagine;           /* percorso dell'immagine proiettata */
 static int fermata, vuoti, ridai_fuoco;
@@ -219,7 +250,7 @@ static void chiudi_proiezione(void)
 	if (!proiezione)
 		return;
 	Obj *finestra = proiezione;
-	proiezione = quadro = schermo = NULL;
+	proiezione = quadro = pagina = schermo = NULL;
 	if (inibizione)
 		p_gtk_application_uninhibit(app, inibizione);
 	inibizione = 0;
@@ -256,6 +287,9 @@ static Obj *altro_schermo(void)
 	Obj *elenco = p_gdk_display_get_monitors(display), *trovato = NULL;
 	Obj *suo = superficie ? p_gdk_display_get_monitor_at_surface(display, superficie) : NULL;
 	unsigned n = p_g_list_model_get_n_items(elenco);
+#ifdef PROVA /* solo per le prove: un secondo schermo finto */
+	if (!access(PROVA, F_OK)) { Obj *m = p_g_list_model_get_item(elenco, 0); p_g_object_unref(m); return m; }
+#endif
 	if (!suo || n < 2)
 		return NULL;
 	int presente = 0, qui[4], la[4]; /* GdkRectangle: x, y, larghezza, altezza */
@@ -274,22 +308,18 @@ static Obj *altro_schermo(void)
 	return proiezione && presente ? schermo : trovato;
 }
 
-static int apri_proiezione(Obj *dove)
+static void apri_finestra(Obj *dove, Obj *contenuto)
 {
-	if (proiezione && schermo == dove)
-		return 1;
-	chiudi_proiezione();
 	schermo = dove;
 	proiezione = p_gtk_window_new();
-	quadro = p_gtk_picture_new();
-	p_gtk_picture_set_content_fit(quadro, 1 /* GTK_CONTENT_FIT_CONTAIN */);
 	p_gtk_window_set_title(proiezione, "JW Library - Secondo schermo");
 	p_gtk_window_set_decorated(proiezione, 0);
-	p_gtk_window_set_child(proiezione, quadro);
+	p_gtk_window_set_child(proiezione, contenuto);
 	p_gtk_widget_add_css_class(proiezione, "jwl-proiezione");
 	p_gtk_widget_set_cursor_from_name(proiezione, "none");
 	p_g_signal_connect_data(proiezione, "close-request", chiusa_dall_utente, NULL, NULL, 0);
 	Obj *tasti = p_gtk_event_controller_key_new();
+	p_gtk_event_controller_set_propagation_phase(tasti, 1 /* GTK_PHASE_CAPTURE: prima della pagina */);
 	p_g_signal_connect_data(tasti, "key-pressed", tasto, NULL, NULL, 0);
 	p_gtk_widget_add_controller(proiezione, tasti);
 	p_gtk_window_fullscreen_on_monitor(proiezione, dove);
@@ -297,6 +327,17 @@ static int apri_proiezione(Obj *dove)
 	/* lo schermo non si spegne mentre si proietta */
 	inibizione = p_gtk_application_inhibit(app, principale, 8 /* GTK_APPLICATION_INHIBIT_IDLE */, "Proiezione");
 	ridai_fuoco = 8;
+}
+
+static int apri_proiezione(Obj *dove)
+{
+	if (quadro && schermo == dove)
+		return 1;
+	chiudi_proiezione();
+	Obj *nuovo = p_gtk_picture_new();
+	p_gtk_picture_set_content_fit(nuovo, 1 /* GTK_CONTENT_FIT_CONTAIN */);
+	apri_finestra(dove, nuovo);
+	quadro = nuovo;
 	return 1;
 }
 
@@ -375,6 +416,92 @@ static void aggiorna_pulsante(int visibile)
 		p_gtk_button_set_label(pulsante, (era_fermata = fermata) ? "Proietta sul secondo schermo" : "Interrompi proiezione");
 }
 
+/* ---- proiezione di JW Library 26 ----
+ * Video e immagini sono dentro la pagina dell'app. proietta.js li cerca due volte al secondo e li disegna in una
+ * seconda pagina dello stesso processo, che qui finisce sul secondo schermo: stessa risoluzione del video, niente
+ * comandi, nessun ritardo tra i due schermi. */
+static const char PROIETTA[] = {
+#include "proietta.inc"
+	, 0 };
+static char web_trovato;         /* risposta di proietta.js: 0, 'v' o 'i' */
+
+static Obj *crea_pagina(Obj *vista, void *azione, void *x)
+{
+	static const float nero[4] = { 0, 0, 0, 1 };
+	void *richiesta = p_webkit_navigation_action_get_request(azione);
+	const char *uri = richiesta ? p_webkit_uri_request_get_uri(richiesta) : NULL;
+	Obj *dove = principale ? altro_schermo() : NULL;
+	if ((uri && *uri && strcmp(uri, "about:blank")) || !dove || fermata) /* un collegamento dell'app: non e' nostro */
+		return NULL;
+	chiudi_proiezione();
+	Obj *nuova = p_g_object_new(p_webkit_web_view_get_type(), "related-view", vista, NULL);
+	p_webkit_web_view_set_background_color(nuova, nero);
+	p_gtk_widget_set_focusable(nuova, 0);
+	apri_finestra(dove, nuova);
+	return pagina = nuova;
+}
+
+static void risposta(Obj *vista, void *esito, void *x)
+{
+	static int detto;
+	void *errore = NULL;
+	Obj *valore = p_webkit_web_view_evaluate_javascript_finish(vista, esito, &errore);
+	web_trovato = 0;
+	if (valore) {
+		char *testo = p_jsc_value_to_string(valore);
+		web_trovato = testo ? testo[0] : 0;
+		p_g_free(testo);
+		p_g_object_unref(valore);
+	} else if (errore) {
+		if (!detto++)
+			fprintf(stderr, "jwlinux: proiezione: %s\n", *(char **)((char *)errore + 8)); /* GError.message */
+		p_g_clear_error(&errore);
+	}
+	if (web_trovato)
+		vuoti = 0;
+	else if (pagina && ++vuoti >= ATTESA_CHIUSURA)
+		chiudi_proiezione();
+}
+
+/* la pagina dell'app in primo piano */
+static Obj *cerca_pagina(Obj *w)
+{
+	if (!p_gtk_widget_get_mapped(w))
+		return NULL;
+	if (e_tipo(w, "WebKitWebView")) {
+		const char *uri = p_webkit_web_view_get_uri(w);
+		return uri && !strncmp(uri, "http://tauri.localhost/", 23) ? w : NULL;
+	}
+	Obj *trovata = NULL, *t;
+	for (Obj *f = p_gtk_widget_get_first_child(w); f; f = p_gtk_widget_get_next_sibling(f))
+		if ((t = cerca_pagina(f)))
+			trovata = t;
+	return trovata;
+}
+
+static void proietta_pagina(Obj *dove)
+{
+	static unsigned giro;
+	if (giro++ % 2 || !prepara_web())
+		return;
+	Obj *vista = dove || pagina ? cerca_pagina(principale) : NULL;
+	if (!vista) {
+		web_trovato = 0;
+		if (pagina)
+			chiudi_proiezione();
+		return;
+	}
+	if (!p_g_object_get_data(vista, "jwl-crea")) {
+		p_g_object_set_data_full(vista, "jwl-crea", vista, NULL);
+		p_g_signal_connect_data(vista, "create", crea_pagina, NULL, NULL, 0);
+	}
+	if (pagina && dove != schermo)   /* schermo staccato o cambiato: si riapre al prossimo giro */
+		chiudi_proiezione();
+	char *codice = p_g_strdup_printf("%s(%d)", PROIETTA, dove && !fermata);
+	p_webkit_web_view_evaluate_javascript(vista, codice, -1, "jwl", NULL, NULL, risposta, NULL);
+	p_g_free(codice);
+}
+
 /* ---- avviso sull'aggiornamento di JW Library ----
  * Lo scrive flatpak/jwl.py nel file JWL_AVVISO: la prima lettera e' il tipo, il resto il testo. Un clic lo chiude. */
 static Obj *avviso;
@@ -443,8 +570,16 @@ static int controlla(void *x)
 	}
 	if (dove)
 		cerca(principale, &trovato);
-	aggiorna_pulsante(trovato != NULL);
-	if (!dove) {
+	if (!trovato)
+		proietta_pagina(dove);
+	else
+		web_trovato = 0;
+	aggiorna_pulsante(trovato || (dove && web_trovato));
+	if (pulsante) /* il visualizzatore delle immagini ha i suoi comandi al centro */
+		p_gtk_widget_set_halign(pulsante, web_trovato == 'i' ? 1 /* START */ : 3 /* CENTER */);
+	if (pagina && !trovato) {
+		/* la segue proietta_pagina() */
+	} else if (!dove) {
 		chiudi_proiezione();
 	} else if (trovato) {
 		vuoti = 0;

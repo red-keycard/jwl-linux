@@ -17,11 +17,11 @@ Servono Flatpak e un PC x86_64. Provata su KDE Plasma e su GNOME.
 Il modo più semplice è la **[pagina di installazione](https://red-keycard.github.io/jwl-linux/)** (italiano e inglese). In
 alternativa, a mano:
 
-1. Scarica `jwl-linux-0.1.5.flatpak` dalla pagina [Releases](https://github.com/red-keycard/jwl-linux/releases).
+1. Scarica `jwl-linux-0.1.6.flatpak` dalla pagina [Releases](https://github.com/red-keycard/jwl-linux/releases).
 2. Installalo, dalla cartella in cui l'hai scaricato:
 
    ```bash
-   flatpak install --user ./jwl-linux-0.1.5.flatpak
+   flatpak install --user ./jwl-linux-0.1.6.flatpak
    ```
 
    Se manca, Flatpak scarica anche l'ambiente GNOME 51 da Flathub.
@@ -49,9 +49,9 @@ Non installare la nuova sopra la vecchia: funzionerebbe, ma senza il controllo d
 - **Si aggiorna con le altre app Flatpak**: da Discover, da GNOME Software o con `flatpak update`. Gli aggiornamenti sono
   firmati e Flatpak rifiuta quelli con una firma diversa.
 - **Accetta solo il file originale**: controlla la firma digitale di jw.org e rifiuta file modificati o incompleti.
-- **Secondo schermo (sperimentale, per ora solo con JW Library 15)**: con un monitor o un proiettore in modalità
-  *estesa*, video e immagini aperti nell'app vanno a tutto schermo sul secondo schermo. I comandi restano sul primo e un pulsante in alto interrompe o
-  riprende la proiezione.
+- **Secondo schermo (sperimentale)**: con un monitor o un proiettore in modalità *estesa*, video e immagini aperti
+  nell'app vanno a tutto schermo sul secondo schermo. I comandi restano sul primo e un pulsante in alto interrompe o
+  riprende la proiezione. Vale per JW Library 26 e per la 15.
 - **Correzioni** rispetto ad APK Starter 0.9.7:
   - chiusura improvvisa quando si lascia un testo prima che sia caricato;
   - immagini nere nel visualizzatore;
@@ -73,12 +73,11 @@ Nell'app: **Studio → icona in alto a destra → Ripristina backup** (con JW Li
 
 ## Limiti
 
-- Con **JW Library 26** la proiezione sul secondo schermo **non funziona ancora**: il nuovo lettore è diverso. I punti qui
-  sotto sulla proiezione valgono per JW Library 15.
 - Con JW Library 26, se annulli il salvataggio di un backup l'app dice comunque "Backup salvato": controlla il file.
-- La proiezione è provata su KDE Plasma (Wayland) con due schermi virtuali, **non ancora con un proiettore vero** né su
-  altri desktop. Provala sempre prima di usarla in pubblico.
+- La proiezione è provata solo con schermi simulati, **non ancora con un proiettore vero**.
+  Provala sempre prima di usarla in pubblico.
 - Le pagine di testo e le cartine a pagina intera non vengono proiettate; lo zoom non si vede sul secondo schermo.
+- Con JW Library 26 i sottotitoli non compaiono sul secondo schermo.
 - Se riduci a icona l'app, il video va in pausa, come su Android.
 - Con lo schermo in modalità *duplicata* la proiezione resta spenta. Le playlist non sono state verificate.
 - Dopo un cambio di tema e un ripristino l'elenco delle note può apparire vuoto: cambia sezione e torna in Ricerche
@@ -111,6 +110,7 @@ interrompere le correzioni. I binari sono quelli originali, tranne alcune classi
 Il resto è in questo repository:
 
 - `flatpak/jwl.py`: scarica, verifica, aggiorna e avvia JW Library;
+- `src/proietta.js`: proiezione di JW Library 26, eseguito nella pagina dell'app;
 - `src/jwlinux.c`: correzioni e proiezione, in un modulo caricato con `LD_PRELOAD`;
 - `src/motore`: correzioni alle classi di Android Translation Layer (`atl.patch`) e lo script che le compila;
 - `flatpak/costruisci.sh`: costruisce il pacchetto dal motore di APK Starter 0.9.7, che scarica se manca (serve un JDK);
